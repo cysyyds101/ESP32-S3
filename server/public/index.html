@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Week1 · 实时观测</title>
+  <style>
+    body{font:14px/1.5 system-ui,Segoe UI,sans-serif;color:#222;background:#fafafa;margin:20px}
+    h1{margin:0 0 10px;font-size:22px}
+    h3{margin:18px 0 8px;font-size:15px;color:#333}
+    .row{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:12px;align-items:flex-start}
+    .card{background:#fff;border:1px solid #e5e5e5;border-radius:8px;padding:12px 16px;min-width:150px}
+    .card .lbl{color:#888;font-size:12px}
+    .val{font-size:26px;font-weight:600;color:#0a7;font-variant-numeric:tabular-nums}
+    .val.dim{color:#999;font-size:22px}
+    .pill{display:inline-block;padding:2px 10px;border-radius:12px;background:#eee;font-size:12px}
+    .fresh{background:#d1f5d1;color:#086}
+    .old{background:#fde2e2;color:#a23}
+    .warn{background:#fff3cd;color:#856404}
+    .info{background:#e7f1ff;color:#0a5}
+    table{border-collapse:collapse;width:100%;background:#fff}
+    th,td{border-bottom:1px solid #eee;padding:6px 10px;text-align:left;font-variant-numeric:tabular-nums}
+    th{background:#f5f5f5;font-weight:600;color:#444}
+    .meta{color:#666;font-size:12px;margin-bottom:10px}
+    .link-bar{
+      display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+      background:#fff;border:1px solid #e5e5e5;border-radius:8px;
+      padding:10px 14px;margin-bottom:10px;
+    }
+    .link-bar .label{font-size:13px;color:#555}
+    .link-bar .detail{font-size:12px;color:#888;min-width:0}
+    #btnRefresh{
+      margin-left:auto;padding:7px 14px;border:none;border-radius:6px;
+      background:#0a7;color:#fff;font-size:13px;cursor:pointer;
+    }
+    #btnRefresh:hover{background:#086}
+    #btnRefresh[hidden]{display:none}
+    .banner{
+      display:none;margin-bottom:12px;padding:10px 14px;border-radius:8px;
+      background:#fde2e2;color:#a23;border:1px solid #f5c2c2;font-size:13px;
+    }
+    .banner.show{display:block}
+    .banner .actions{margin-top:8px;display:flex;gap:8px;flex-wrap:wrap}
+    .banner button{
+      padding:6px 12px;border:1px solid #a23;background:#fff;
+      color:#a23;border-radius:5px;cursor:pointer;font-size:12px;
+    }
+    .banner button:hover{background:#a23;color:#fff}
+    details.diag{
+      background:#fff;border:1px solid #e5e5e5;border-radius:8px;
+      margin-bottom:14px;padding:0;
+    }
+    details.diag summary{
+      cursor:pointer;padding:10px 14px;font-size:13px;color:#444;
+      list-style:none;display:flex;align-items:center;gap:8px;user-select:none;
+    }
+    details.diag summary::-webkit-details-marker{display:none}
+    details.diag summary::before{content:'▸';color:#888}
+    details.diag[open] summary::before{content:'▾'}
+    .diag-body{
+      padding:0 14px 12px;display:grid;
+      grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px 14px;
+    }
+    .diag-item{font-size:12px;color:#555}
+    .diag-item b{display:block;color:#222;font-size:13px;margin-top:2px;font-variant-numeric:tabular-nums}
+    .diag-hint{grid-column:1/-1;color:#888;font-size:11px;line-height:1.5}
+    .chart-wrap{
+      background:#fff;border:1px solid #e5e5e5;border-radius:8px;
+      padding:10px 12px;margin-bottom:12px;
+    }
+    .chart-wrap .head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+    .chart-wrap .head span{font-size:12px;color:#666}
+    #azChart{width:100%;height:120px;display:block}
+    /* ---- 摄像头 ---- */
+    .cam-wrap{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start;margin-bottom:14px}
+    .cam-frame{
+      position:relative;background:#111;border:1px solid #e5e5e5;border-radius:8px;
+      width:320px;height:240px;flex:0 0 auto;overflow:hidden;
+    }
+    .cam-frame img{width:100%;height:100%;object-fit:contain;display:block}
+    .cam-frame .empty{
+      position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+      text-align:center;padding:0 16px;color:#aaa;font-size:12px;line-height:1.6;
+    }
+    .cam-frame .empty[hidden]{display:none}
+    .cam-side{display:flex;flex-direction:column;gap:8px;min-width:200px;flex:1}
+    .cam-side .card{min-width:0}
+    .cam-side .pill{font-size:13px}
+  </style>
+</head>
+<body>
+  <h1>本周观测 <span id="status" class="pill">连接中…</span></h1>
+
+  <div class="link-bar">
+    <span class="label">链路状态：</span>
+    <span id="linkPill" class="pill">检测中…</span>
+    <span class="detail" id="linkDetail">—</span>
+    <button id="btnRefresh" type="button" hidden>刷新连接</button>
+  </div>
+
+  <div id="alertBox" class="banner">
+    <div id="alertText">—</div>
+    <div class="actions">
+      <button type="button" id="btnAlertRefresh">立即刷新</button>
+      <button type="button" id="btnAlertHide">收起提示</button>
+    </div>
+  </div>
+
+  <details class="diag" id="diagBox">
+    <summary>连接与传感诊断（串口 / Wi-Fi / IMU / I2C）</summary>
+    <div class="diag-body">
+      <div class="diag-item">烧录/监视串口<b id="diagSerial">—</b></div>
+      <div class="diag-item">Wi-Fi SSID<b id="diagSsid">—</b></div>
+      <div class="diag-item">板端 IP<b id="diagIp">—</b></div>
+      <div class="diag-item">信号 RSSI<b id="diagRssi">—</b></div>
+      <div class="diag-item">可用堆内存<b id="diagHeap">—</b></div>
+      <div class="diag-item">传感源<b id="diagSensor">—</b></div>
+      <div class="diag-item">WHO_AM_I<b id="diagWho">—</b></div>
+      <div class="diag-item">I2C SDA / SCL<b id="diagI2c">—</b></div>
+      <div class="diag-item">本机服务 IP<b id="diagLan">—</b></div>
+      <div class="diag-item">上次 API 成功<b id="diagLastOk">—</b></div>
+      <div class="diag-hint" id="diagHint">
+        传感源切换：固件启动时先探测 MPU6050（WHO_AM_I=0x68）。成功则上报 ax/ay/az/gx/gy/gz；
+        失败（EYE 无板载 IMU 或未接线）则回退片内温度 sensor=chip_temp，姿态/活动显示为不可用。
+        I2C 引脚在 menuconfig → Week1 IoT → SDA/SCL（默认 38/39）。
+      </div>
+    </div>
+  </details>
+
+  <div class="meta">
+    当前组：<b id="deviceLabel">全部</b>　|
+    打开方式：<code>?device=ABCD</code> 只看本组
+  </div>
+
+  <div class="row">
+    <div class="card"><div class="lbl">ax (m/s²)</div><div class="val" id="ax">-</div></div>
+    <div class="card"><div class="lbl">ay (m/s²)</div><div class="val" id="ay">-</div></div>
+    <div class="card"><div class="lbl">az (m/s²)</div><div class="val" id="az">-</div></div>
+    <div class="card"><div class="lbl">温度 ℃</div><div class="val" id="tp">-</div></div>
+    <div class="card"><div class="lbl">Roll °</div><div class="val" id="roll">-</div></div>
+    <div class="card"><div class="lbl">Pitch °</div><div class="val" id="pitch">-</div></div>
+    <div class="card"><div class="lbl">活动状态</div><div class="val" id="activity" style="font-size:18px">-</div></div>
+  </div>
+  <div class="meta">传感源：<b id="sensorLabel">-</b></div>
+
+  <div class="chart-wrap">
+    <div class="head">
+      <b style="font-size:13px">az 近 1 分钟</b>
+      <span id="azChartHint">等待 IMU 数据…</span>
+    </div>
+    <canvas id="azChart" width="800" height="120"></canvas>
+  </div>
+
+  <h3>摄像头 · ESP32-S3-EYE 板载 OV2640</h3>
+  <div class="cam-wrap">
+    <div class="cam-frame">
+      <img id="camImg" alt="摄像头画面" hidden>
+      <div class="empty" id="camEmpty">等待摄像头画面…<br>板端 camera_task 每 5 秒拍一帧 POST 到 /api/frame</div>
+    </div>
+    <div class="cam-side">
+      <div class="card"><div class="lbl">画面状态</div><div id="camState" class="pill">—</div></div>
+      <div class="card"><div class="lbl">单帧大小</div><div class="val" id="camBytes" style="font-size:20px">—</div></div>
+      <div class="card"><div class="lbl">累计帧数</div><div class="val" id="camCount" style="font-size:20px">—</div></div>
+      <div class="meta" id="camMeta">—</div>
+    </div>
+  </div>
+
+  <h3>最近 50 条</h3>
+  <table id="tbl">
+    <thead><tr>
+      <th>时间</th><th>ts_ms</th><th>ax</th><th>ay</th><th>az</th><th>℃</th><th>状态</th>
+    </tr></thead>
+    <tbody></tbody>
+  </table>
+  <script src="app.js"></script>
+</body>
+</html>

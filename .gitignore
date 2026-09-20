@@ -1,0 +1,7 @@
+﻿server/node_modules/
+server/server.log
+server/server.err
+firmware/build/
+firmware/sdkconfig
+*.pyc
+_monitor_snip.py

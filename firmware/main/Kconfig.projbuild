@@ -1,0 +1,82 @@
+menu "Week1 IoT"
+
+    config W1_WIFI_SSID
+        string "Wi-Fi SSID"
+        default ""
+
+    config W1_WIFI_PASSWORD
+        string "Wi-Fi password"
+        default ""
+
+    config W1_I2C_SDA_GPIO
+        int "IMU SDA GPIO (MPU6050)"
+        range 0 48
+        default 38
+        help
+            SDA line for the I2C bus on the ESP32-S3 board. ESP32-S3-DevKitC uses 8,
+            ESP32-S3 USB Dongle/EYE often uses 38/39. Pick the GPIO wired to the MPU6050 SDA.
+            注意：ESP32-S3-EYE 板载没有 IMU（esp-bsp 里 BSP_CAPS_IMU=0），
+            要用加速度就外接 MPU6050，接好后再把下面的 Autoscan 打开。
+
+    config W1_I2C_SCL_GPIO
+        int "IMU SCL GPIO (MPU6050)"
+        range 0 48
+        default 39
+        help
+            SCL line for the I2C bus on the ESP32-S3 board. Pair with the SDA selection above.
+
+    config W1_IMU_AUTOSCAN
+        bool "Probe extra I2C pin pairs for MPU6050"
+        default n
+        help
+            打开后会依次尝试 38/39、41/42、47/48 等多组引脚。
+            注意 41/42 是 EYE 的 I2S、47/48 是 LCD、40/38/39 是 SD 卡，
+            和摄像头同时用时建议保持关闭，只用上面配置的那一对引脚。
+
+    config W1_INGEST_URL
+        string "Ingest URL (POST /api/ingest)"
+        default "http://127.0.0.1:3000/api/ingest"
+        help
+            摄像头帧的上传地址会从这个 URL 推导（把 /api/ingest 换成 /api/frame），
+            所以只需要配这一个地址。
+
+    config W1_SAMPLE_MS
+        int "Sample period (ms)"
+        range 100 60000
+        default 1000
+
+    config W1_CAM_ENABLE
+        bool "Enable camera (ESP32-S3-EYE on-board OV2640)"
+        default y
+
+    if W1_CAM_ENABLE
+
+        choice W1_CAM_SIZE
+            prompt "Camera resolution"
+            default W1_CAM_SIZE_QVGA
+            help
+                JPEG 质量固定，分辨率越高单帧越大、上传越慢。
+
+            config W1_CAM_SIZE_QQVGA
+                bool "160x120 (QQVGA)"
+            config W1_CAM_SIZE_QVGA
+                bool "320x240 (QVGA)"
+            config W1_CAM_SIZE_VGA
+                bool "640x480 (VGA)"
+        endchoice
+
+        config W1_CAM_JPEG_QUALITY
+            int "JPEG quality (0-63, lower = better)"
+            range 6 40
+            default 12
+
+        config W1_CAM_INTERVAL_MS
+            int "Frame upload period (ms)"
+            range 500 600000
+            default 5000
+            help
+                拍一帧就立刻 POST 一帧。5000ms 对展示够用，也不会把 Wi-Fi 占满。
+
+    endif
+
+endmenu
