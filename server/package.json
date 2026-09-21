@@ -1,0 +1,15 @@
+{
+  "name": "week2-remote-collect",
+  "version": "0.1.0",
+  "private": true,
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "sim": "node simulate-board.js",
+    "test": "node test/remote-collect.test.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "sqlite3": "^5.1.7"
+  }
+}

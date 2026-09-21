@@ -1,0 +1,14 @@
+menu "Week2 Remote Collect"
+    config W2_CMD_POLL_MS
+        int "Command poll period (ms)"
+        range 200 5000
+        default 400
+        help
+            板端 command_task 轮询 /api/cmd/pull 的周期。与周期上报解耦。
+
+    config W2_INGEST_URL
+        string "Week2 ingest URL"
+        default "http://127.0.0.1:3001/api/ingest"
+        help
+            指令回执与采集回传都基于该 URL 推导 /api/cmd/*。
+endmenu
