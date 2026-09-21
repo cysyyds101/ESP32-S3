@@ -1,0 +1,62 @@
+# ESP-IDF defaults for Week1 project (ESP32-S3)
+#
+# 用 idf.py menuconfig 覆盖：Top → Week1 IoT
+# 这里只放"能直接跑起来"的默认值，方便一键 build。
+
+# ---- 你的 Wi-Fi（板子要和服务端电脑在同一网络）----
+CONFIG_W1_WIFI_SSID="431"
+CONFIG_W1_WIFI_PASSWORD="88888888"
+
+# ---- MPU6050 I2C 引脚 ----
+# ESP32-S3 USB Dongle / EYE 多用 38/39；DevKitC 常用 8/9。按实际接线改。
+# 注意：ESP32-S3-EYE 板载没有 IMU（esp-bsp: BSP_CAPS_IMU=0），
+# 不接 MPU6050 时会自动回退到片内温度传感器。
+CONFIG_W1_I2C_SDA_GPIO=38
+CONFIG_W1_I2C_SCL_GPIO=39
+
+# 只探测上面配的那一对引脚。EYE 上 41/42 是 I2S、47/48 是 LCD、40/38/39 是 SD 卡，
+# 逐个试会干扰外设，所以默认关掉。
+CONFIG_W1_IMU_AUTOSCAN=n
+
+# ---- 摄像头：ESP32-S3-EYE 板载 OV2640 ----
+# 引脚写死在 camera_eye.c（取自 esp-bsp esp32_s3_eye.h）：
+#   XCLK=15 PCLK=13 VSYNC=6 HREF=7 D0..D7=11,9,8,10,12,18,17,16  SCCB SDA=4 SCL=5
+# SCCB 走 I2C1，和 MPU6050 的 I2C0 不冲突。
+CONFIG_W1_CAM_ENABLE=y
+CONFIG_W1_CAM_SIZE_QVGA=y
+CONFIG_W1_CAM_JPEG_QUALITY=12
+CONFIG_W1_CAM_INTERVAL_MS=5000
+
+# ---- 上传地址：你的电脑当服务器 ----
+# 注意：不能写 127.0.0.1（那是板子自己）。必须是电脑的局域网 IP。
+# 当前填的是 10.1.41.11；如果你的电脑 IP 变了，改成新值或 idf.py menuconfig 改。
+CONFIG_W1_INGEST_URL="http://10.1.41.11:3000/api/ingest"
+
+# ---- 采样周期 ----
+CONFIG_W1_SAMPLE_MS=1000
+
+# ---- SNTP（板端时间戳来源）----
+# 默认只给 1 个 server 槽位；我们配了 pool.ntp.org + ntp.aliyun.com 两个。
+CONFIG_LWIP_SNTP_MAX_SERVERS=2
+# 有些校园网会劫持/限速 NTP，开启 DHCP 下发的 NTP server 作为兜底
+CONFIG_LWIP_DHCP_GET_NTP_SRV=y
+
+# ---- 基础配置 ----
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+CONFIG_FREERTOS_HZ=100
+
+# 240MHz：HTTP + JPEG 拷贝快一截，USB 供电无功耗顾虑
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ=240
+
+# 注意：Wi-Fi 省电没有 Kconfig 开关（IDF v6 已移除 CONFIG_ESP_WIFI_PS）。
+# 默认值是 WIFI_PS_MIN_MODEM（见 esp_wifi.h "Default power save type is
+# WIFI_PS_MIN_MODEM"），会在 wifi_sta.c 里用 esp_wifi_set_ps(WIFI_PS_NONE) 关掉。
+
+# 分区表
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# 日志：保留 INFO，便于当堂对照
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y

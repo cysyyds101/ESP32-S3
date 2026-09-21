@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>第 2 周 · 远程采集指令与执行结果反馈</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="badge">ESP32 IoT 课程 · Week 2</div>
+    <h1>远程采集指令与执行结果反馈</h1>
+    <p class="lede">本周问题：点击「采集一次最新数据」，怎样证明开发板进行了<strong>新采集</strong>，而不是页面重新显示了数据库中的旧值？</p>
+  </header>
+
+  <nav class="nav">
+    <a href="#compare">对照语义</a>
+    <a href="#proof">证明链</a>
+    <a href="#demo">交互演示</a>
+    <a href="#states">状态图</a>
+    <a href="#verify">当堂验证</a>
+    <a href="#lab">实验系统</a>
+  </nav>
+
+  <section id="compare">
+    <h2>1. 「刷新已存数据」vs「采集一次最新数据」</h2>
+    <div class="two">
+      <div class="panel">
+        <h3>刷新已存数据</h3>
+        <p>浏览器只向服务端要库里已经有的记录（<code>GET /api/latest</code>）。</p>
+        <ul>
+          <li>不会创建 <code>request_id</code></li>
+          <li>设备关机时，页面仍可能显示旧温度</li>
+          <li>页面“看起来更新了”，不代表板子采过样</li>
+        </ul>
+      </div>
+      <div class="panel accent">
+        <h3>采集一次最新数据</h3>
+        <p>先在服务端创建任务，再由板端<strong>领取指令并现场采样</strong>回传。</p>
+        <ul>
+          <li>生成唯一 <code>request_id</code></li>
+          <li>回传观测必须绑定该 <code>request_id</code></li>
+          <li>完成条件：新观测时间 ≥ 请求创建时间</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section id="proof">
+    <h2>2. 怎样证明是新采集？</h2>
+    <ol class="proof">
+      <li><b>目标设备</b>：如 <code>709C</code>（MAC 后 4 位）</li>
+      <li><b>传感源</b>：如片内温度 <code>chip_temp</code>（EYE 无 IMU 时的默认源）</li>
+      <li><b>request_id</b>：服务端创建请求时生成，全链路携带</li>
+      <li><b>完成条件</b>：板端回传的 readings 带同一 request_id，且 <code>sample_ts_ms</code>/<code>received_ms</code> 不早于请求创建（允许少量时钟偏差）</li>
+      <li><b>反例</b>：用旧 <code>ts_ms</code> 或未绑定 request 的历史行 → 服务端拒绝 completed</li>
+      <li><b>超时</b>：设备未领取或未在期限内回传 → <code>timeout</code>；<strong>超时 ≠ 硬件故障</strong></li>
+    </ol>
+  </section>
+
+  <section id="demo">
+    <h2>3. 交互演示（浏览器内模拟）</h2>
+    <p class="hint">下面用页面内模拟板演示完整闭环，无需硬件。真实实验请用 <a href="#lab">week2 服务</a>。</p>
+
+    <div class="controls">
+      <label>设备
+        <select id="simDevice">
+          <option value="709C">709C</option>
+          <option value="BEEF">BEEF</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" id="simOnline" checked> 板端在线</label>
+      <label class="check"><input type="checkbox" id="simPause"> 暂停周期上报</label>
+      <button type="button" id="btnSimRefresh" class="btn">刷新已存数据</button>
+      <button type="button" id="btnSimCollect" class="btn primary">采集一次最新数据</button>
+      <button type="button" id="btnSimCollect2" class="btn ghost">再点一次（重复点击）</button>
+      <button type="button" id="btnSimTouch" class="btn">改变设备状态（升温）</button>
+      <button type="button" id="btnSimReset" class="btn ghost">重置演示</button>
+    </div>
+
+    <div class="sim-grid">
+      <div class="panel">
+        <h3>页面显示的值</h3>
+        <div class="big" id="simDisplay">—</div>
+        <div class="meta" id="simDisplayMeta">—</div>
+      </div>
+      <div class="panel">
+        <h3>当前请求状态</h3>
+        <div class="pill" id="simStatus">idle</div>
+        <div class="meta" id="simReqMeta">尚未创建 request</div>
+        <ol class="steps" id="simSteps">
+          <li>submitted 已提交</li>
+          <li>dispatched 设备已领取</li>
+          <li>received 设备接收</li>
+          <li>completed / failed / timeout</li>
+        </ol>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3>证据卡</h3>
+      <div id="simEvidence" class="mono">—</div>
+    </div>
+
+    <div class="panel">
+      <h3>演示日志</h3>
+      <pre id="simLog" class="log">准备就绪。先「刷新已存数据」，再「采集一次最新数据」对比。</pre>
+    </div>
+
+    <div class="callout">
+      <b>当堂演示脚本</b>
+      <ol>
+        <li>刷新 → 看到旧值，日志写明「无新 request」。</li>
+        <li>点「改变设备状态」模拟升温，再点采集 → 完成时温度上升且出现 request_id / sample_seq。</li>
+        <li>取消「板端在线」再点采集 → timeout；刷新仍显示旧值，且不会把旧值标成“本次完成”。</li>
+        <li>连点两次采集 → 两个 request_id，各自跟踪。</li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="states">
+    <h2>4. 首版状态图</h2>
+    <div class="diagram">
+      <svg viewBox="0 0 680 240" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="远程采集状态图">
+        <defs>
+          <marker id="ar2" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+            <path d="M0,0 L6,3 L0,6" fill="none" stroke="#555" stroke-width="1"/>
+          </marker>
+        </defs>
+        <rect x="20" y="30" width="120" height="48" rx="8" fill="#e8f0fe" stroke="#5b7cfa"/>
+        <text x="80" y="54" text-anchor="middle" dominant-baseline="central" font-size="13" fill="#1a3a8a">submitted</text>
+        <text x="80" y="70" text-anchor="middle" font-size="11" fill="#1a3a8a">已提交</text>
+        <rect x="180" y="30" width="130" height="48" rx="8" fill="#fff6d8" stroke="#c9a227"/>
+        <text x="245" y="54" text-anchor="middle" dominant-baseline="central" font-size="13" fill="#7a5b00">dispatched</text>
+        <text x="245" y="70" text-anchor="middle" font-size="11" fill="#7a5b00">设备已领取</text>
+        <rect x="350" y="30" width="130" height="48" rx="8" fill="#e6f6ed" stroke="#0f7b4c"/>
+        <text x="415" y="54" text-anchor="middle" dominant-baseline="central" font-size="13" fill="#0f7b4c">received</text>
+        <text x="415" y="70" text-anchor="middle" font-size="11" fill="#0f7b4c">设备接收</text>
+        <rect x="520" y="30" width="140" height="48" rx="8" fill="#e6f6ed" stroke="#0f7b4c"/>
+        <text x="590" y="54" text-anchor="middle" dominant-baseline="central" font-size="13" fill="#0f7b4c">completed</text>
+        <text x="590" y="70" text-anchor="middle" font-size="11" fill="#0f7b4c">完成（新观测）</text>
+        <rect x="180" y="160" width="130" height="48" rx="8" fill="#fdeceb" stroke="#b42318"/>
+        <text x="245" y="184" text-anchor="middle" dominant-baseline="central" font-size="13" fill="#b42318">failed 失败</text>
+        <rect x="350" y="160" width="130" height="48" rx="8" fill="#f3f4f6" stroke="#6b7280"/>
+        <text x="415" y="184" text-anchor="middle" dominant-baseline="central" font-size="13" fill="#374151">timeout 超时</text>
+        <line x1="140" y1="54" x2="180" y2="54" stroke="#555" marker-end="url(#ar2)"/>
+        <text x="160" y="44" text-anchor="middle" font-size="10" fill="#666">pull</text>
+        <line x1="310" y1="54" x2="350" y2="54" stroke="#555" marker-end="url(#ar2)"/>
+        <text x="330" y="44" text-anchor="middle" font-size="10" fill="#666">ack</text>
+        <line x1="480" y1="54" x2="520" y2="54" stroke="#555" marker-end="url(#ar2)"/>
+        <text x="500" y="44" text-anchor="middle" font-size="10" fill="#666">ingest</text>
+        <line x1="415" y1="78" x2="260" y2="160" stroke="#b42318" marker-end="url(#ar2)"/>
+        <line x1="80" y1="78" x2="380" y2="160" stroke="#6b7280" marker-end="url(#ar2)"/>
+        <text x="340" y="130" text-anchor="middle" font-size="12" fill="#333">完成条件：request_id 匹配 + 新观测时间 ≥ 请求创建</text>
+        <text x="340" y="148" text-anchor="middle" font-size="11" fill="#666">timeout：关机/弱网/未送达 —— 不是直接判硬件故障</text>
+      </svg>
+    </div>
+  </section>
+
+  <section id="verify">
+    <h2>5. 当堂验证</h2>
+    <table>
+      <thead><tr><th>步骤</th><th>动作</th><th>通过标准</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td>暂停周期上报，保持命令通道</td><td>周期 ingest 停止，pull/collect 仍可用</td></tr>
+        <tr><td>2</td><td>改变设备状态后点采集</td><td>出现新 request_id + 更高/不同的 sample 与 sample_seq</td></tr>
+        <tr><td>3</td><td>关闭设备再点采集</td><td>状态 timeout；刷新仍是旧值；旧值未改标为本次完成</td></tr>
+        <tr><td>4</td><td>重复点击采集</td><td>多个 request_id，各自有记录</td></tr>
+        <tr><td>5</td><td>核对库表</td><td>requests 与 readings.request_id 对得上</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section id="lab">
+    <h2>6. 实验系统（week2）</h2>
+    <p>完整服务端 / Web 仪表 / 模拟板 / 固件通道在：</p>
+    <p><code>D:\ESP32\week2\</code></p>
+    <ul>
+      <li>服务：<code>cd week2\server &amp;&amp; node server.js</code> → <a href="http://127.0.0.1:3001/?device=709C" target="_blank" rel="noopener">http://127.0.0.1:3001/?device=709C</a></li>
+      <li>模拟板：<code>node simulate-board.js 709C</code>（stdin 输入 offline/online/fail）</li>
+      <li>测试：<code>node test/remote-collect.test.js</code></li>
+      <li>规格：<code>week2/docs/compose/spec/remote-collect.md</code></li>
+      <li>第 1 周工程（沿用）：<code>D:\ESP32\week1_iot\</code></li>
+    </ul>
+    <div class="live">
+      <h3>连接本机 week2 服务</h3>
+      <label>服务地址 <input id="liveBase" type="text" value="http://127.0.0.1:3001" size="32"></label>
+      <label>设备 <input id="liveDevice" type="text" value="709C" size="8"></label>
+      <button type="button" id="btnLiveRefresh" class="btn">刷新已存</button>
+      <button type="button" id="btnLiveCollect" class="btn primary">采集一次</button>
+      <pre id="liveLog" class="log">未连接。</pre>
+    </div>
+  </section>
+
+  <section>
+    <h2>7. 提交与迁移</h2>
+    <ul>
+      <li>远程采集功能 + 请求—设备回执—新观测记录 + 首版状态图</li>
+      <li>个人项目：为<strong>一个动作</strong>增加执行结果追踪（建议套用同一状态机）</li>
+    </ul>
+  </section>
+
+  <footer>
+    课程页入口：<code>D:\ESP32\index.html</code> · 系统工程：<code>D:\ESP32\week2</code> · 理论 1 + 实践 3 学时
+  </footer>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

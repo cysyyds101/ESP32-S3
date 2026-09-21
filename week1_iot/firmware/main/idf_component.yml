@@ -1,0 +1,12 @@
+## 托管组件（ESP Component Registry，非 GitHub —— 本机代理封了 github.com）
+##
+## espressif/esp32-camera 2.1.7 的 CMakeLists.txt 里有
+##     if (idf_version VERSION_GREATER_EQUAL "6.0")
+## 分支，并且 IDF>=5.4 时自动选用新版 SCCB 实现（driver/sccb-ng.c，
+## 基于 driver/i2c_master.h），所以它能在 ESP-IDF v6.0.3 下编译。
+##
+## SCCB 默认走 I2C1（Kconfig: SCCB_HARDWARE_I2C_PORT1），
+## 而我们的 MPU6050 走 I2C0，两者不会互相抢总线。
+dependencies:
+  idf: ">=5.1"
+  espressif/esp32-camera: "^2.1.7"

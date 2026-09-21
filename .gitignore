@@ -1,0 +1,28 @@
+# ESP-IDF SDK 源码与安装包（体积过大，不上传）
+esp/
+esp-idf-*.zip
+esp-idf-*.tar.zst
+eim-install.log
+eim_config.toml
+
+# 本地辅助工具与临时文件
+.workbuddy-ai/
+
+# Node.js
+node_modules/
+
+# 日志
+*.log
+server.err
+server.out
+sim.err
+sim.out
+
+# 运行时生成的数据库
+*.sqlite
+*.sqlite.bak-test
+
+# ESP-IDF 固件构建产物（保留 sdkconfig.defaults 和 dependencies.lock）
+**/firmware/build/
+**/firmware/sdkconfig
+**/firmware/managed_components/
