@@ -1,0 +1,265 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Week3 · 查看者收件箱</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font: 14px/1.5 -apple-system, 'Segoe UI', Roboto, sans-serif;
+    background: #0f1115; color: #dfe3ea; padding: 20px;
+  }
+  h1 { font-size: 18px; font-weight: 600; margin: 0 0 14px; }
+  .row { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+  .pill {
+    padding: 2px 10px; border-radius: 999px; font-size: 12px;
+    background: #1b2028; color: #9aa3b2;
+  }
+  .pill.status-remote_received { background: #332b0a; color: #e9c46a; }
+  .pill.status-viewer_responded { background: #0a331b; color: #8ce6a6; }
+  .pill.status-cancelled { background: #33180a; color: #ef8a5a; }
+  .pill.status-expired { background: #1b1f2a; color: #7f84a0; }
+  .dim { color: #7f84a0; }
+  .card {
+    background: #171b22; border: 1px solid #232a36; border-radius: 10px;
+    padding: 14px 16px; margin-bottom: 12px;
+  }
+  .evidence {
+    display: flex; gap: 12px; flex-wrap: wrap;
+    font-size: 12px; color: #9aa3b2; margin: 8px 0 10px;
+  }
+  .evidence span.on { color: #cfe8ff; }
+  .evidence span.off { color: #5b6173; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .btn {
+    border: 1px solid #2b3343; background: #1b2028; color: #dfe3ea;
+    padding: 6px 12px; border-radius: 6px; font-size: 13px; cursor: pointer;
+  }
+  .btn:hover:not(:disabled) { background: #232a36; }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn.primary { background: #2756c9; border-color: #2756c9; color: white; }
+  .btn.primary:hover:not(:disabled) { background: #3264d9; }
+  .btn.warn { background: #3c2a0e; border-color: #6a4a1c; color: #f3c07b; }
+  .btn.danger { background: #52221a; border-color: #7a3a2e; color: #f6a88e; }
+  .msg-row { margin-top: 8px; display: flex; gap: 8px; align-items: center; }
+  .msg-row input {
+    flex: 1; background: #0f1115; color: #dfe3ea; border: 1px solid #2b3343;
+    padding: 6px 8px; border-radius: 6px; font-size: 13px;
+  }
+  .response-detail {
+    margin-top: 10px; padding: 8px 10px; background: #0e1521; border-left: 2px solid #3264d9;
+    font-size: 12.5px; color: #cfe8ff;
+  }
+  .empty {
+    padding: 22px; text-align: center; color: #7f84a0; font-style: italic;
+  }
+  .hdr-row { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .hdr-row h1 { margin: 0; }
+  .device { font-family: ui-monospace, 'Cascadia Code', Menlo, monospace; color: #cfe8ff; }
+  .time { font-size: 12px; color: #7f84a0; }
+  .src { font-size: 12px; color: #9aa3b2; margin-left: 4px; }
+  input[type="text"], input[type="search"] {
+    background: #0f1115; color: #dfe3ea; border: 1px solid #2b3343;
+    padding: 6px 10px; border-radius: 6px;
+  }
+  .top { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .top .spacer { flex: 1; }
+</style>
+<h1>Week3 · 查看者收件箱 <span id="devBadge" class="pill device"></span></h1>
+<div class="top">
+  <label>设备 ID <input type="search" id="device" value="709C" size="10"></label>
+  <label>状态过滤
+    <select id="statusFilter" class="btn">
+      <option value="">全部</option>
+      <option value="remote_received">待处理</option>
+      <option value="viewer_responded">已回应</option>
+      <option value="cancelled">已取消</option>
+      <option value="expired">已超时</option>
+    </select>
+  </label>
+  <button type="button" id="btnRefresh" class="btn">刷新</button>
+  <span id="counter" class="pill">—</span>
+  <span class="dim">自动刷新 3s</span>
+  <div class="spacer"></div>
+  <span class="dim">收件箱 · 证据链仅显示，不臆造</span>
+</div>
+
+<div id="list" style="margin-top: 18px;"><div class="empty">加载中…</div></div>
+
+<script>
+(function () {
+  const $ = id => document.getElementById(id);
+  const qs = new URLSearchParams(location.search);
+  $('device').value = qs.get('device') || $('device').value;
+
+  function fmtTs(ms) {
+    if (!ms) return '—';
+    const d = new Date(+ms);
+    return d.toLocaleTimeString() + '.' + String(d.getMilliseconds()).padStart(3, '0');
+  }
+  function fmtDiff(a, b) {
+    if (!a || !b) return '—';
+    const d = +b - +a;
+    return d < 1000 ? d + 'ms' : (d / 1000).toFixed(2) + 's';
+  }
+
+  const KIND_LABEL = {
+    ack: '知道了', calling: '正在过来', message: '回复消息', help: '立即帮忙'
+  };
+
+  async function fetchList() {
+    const device = ($('device').value || '').trim();
+    const status = $('statusFilter').value;
+    const url = status
+      ? `/api/help/list?device=${encodeURIComponent(device)}&status=${encodeURIComponent(status)}&limit=40`
+      : `/api/help/list?device=${encodeURIComponent(device)}&limit=40`;
+    const r = await fetch(url);
+    const j = await r.json();
+    return j.data || [];
+  }
+
+  function card(row) {
+    const pending = row.status === 'remote_received';
+    const responded = row.status === 'viewer_responded';
+    const cancelled = row.status === 'cancelled';
+
+    const ev = [
+      ['已送达', !!row.created_ms],
+      ['已回应', !!row.responded_ms],
+      ['已取消', !!row.cancelled_ms],
+      ['已超时', !!row.expired_ms]
+    ];
+
+    const wrap = document.createElement('div');
+    wrap.className = 'card';
+    wrap.dataset.req = row.request_id;
+
+    const header = document.createElement('div');
+    header.className = 'hdr-row';
+    header.innerHTML = `
+      <h1 class="device" style="font-size:14px;">${row.request_id}</h1>
+      <span class="pill status-${row.status}">${row.status}</span>
+      <span class="src">${row.source || 'web_sim'}</span>
+      <span class="time">${fmtTs(row.created_ms)}</span>
+    `;
+    wrap.appendChild(header);
+
+    const evidence = document.createElement('div');
+    evidence.className = 'evidence';
+    evidence.innerHTML = ev.map(([label, on]) =>
+      `<span class="${on ? 'on' : 'off'}">${label} ${on ? fmtTs(
+        label === '已送达' ? row.created_ms :
+        label === '已回应' ? row.responded_ms :
+        label === '已取消' ? row.cancelled_ms :
+        row.expired_ms
+      ) : '—'}</span>`
+    ).join(' · ');
+    wrap.appendChild(evidence);
+
+    if (responded) {
+      const detail = document.createElement('div');
+      detail.className = 'response-detail';
+      detail.innerHTML =
+        `<b>${row.responded_by || 'viewer'}</b> 选择了 <b>${KIND_LABEL[row.response_kind] || row.response_kind}</b>` +
+        (row.response_text ? ` · 「${escapeHtml(row.response_text)}」` : '') +
+        ` · <span class="time">${fmtTs(row.responded_ms)} (+${fmtDiff(row.created_ms, row.responded_ms)})</span>`;
+      wrap.appendChild(detail);
+    } else if (cancelled) {
+      const detail = document.createElement('div');
+      detail.className = 'response-detail';
+      detail.innerHTML =
+        `由 <b>${row.cancelled_by || '—'}</b> 取消 · <span class="time">${fmtTs(row.cancelled_ms)}</span>`;
+      wrap.appendChild(detail);
+    } else if (row.status === 'expired') {
+      const detail = document.createElement('div');
+      detail.className = 'response-detail';
+      detail.innerHTML = `超时 ${fmtTs(row.expired_ms)} · 可能是查看者未处理，或设备已离开`;
+      wrap.appendChild(detail);
+    }
+
+    const actions = document.createElement('div');
+    actions.className = 'actions';
+    actions.innerHTML = `
+      <button class="btn primary act-r" data-kind="ack">知道了</button>
+      <button class="btn act-r" data-kind="calling">正在过来</button>
+      <button class="btn act-r" data-kind="help">立即帮忙</button>
+      <button class="btn act-msg">回复消息</button>
+      <button class="btn danger act-cancel">取消</button>
+    `;
+    wrap.appendChild(actions);
+
+    const msgRow = document.createElement('div');
+    msgRow.className = 'msg-row';
+    msgRow.hidden = true;
+    msgRow.innerHTML = `
+      <input type="text" placeholder="输入回复内容（最多 500 字）">
+      <button class="btn primary msg-send">发送</button>
+      <button class="btn msg-cancel">取消</button>
+    `;
+    wrap.appendChild(msgRow);
+
+    const disabled = !pending;
+    [...actions.querySelectorAll('button')].forEach(b => b.disabled = disabled);
+
+    actions.querySelectorAll('button.act-r').forEach(btn => {
+      btn.onclick = () => doRespond(row.request_id, btn.dataset.kind, null);
+    });
+    actions.querySelector('.act-msg').onclick = () => { msgRow.hidden = !msgRow.hidden; };
+    actions.querySelector('.act-cancel').onclick = () => doCancel(row.request_id);
+    msgRow.querySelector('.msg-send').onclick = () => {
+      const text = msgRow.querySelector('input').value.trim();
+      if (!text) { msgRow.querySelector('input').focus(); return; }
+      doRespond(row.request_id, 'message', text);
+    };
+    msgRow.querySelector('.msg-cancel').onclick = () => { msgRow.hidden = true; };
+
+    return wrap;
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, c => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[c]);
+  }
+
+  async function doRespond(request_id, kind, text) {
+    const r = await fetch('/api/help/respond', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ request_id, kind, text, responded_by: 'instructor' })
+    });
+    const j = await r.json();
+    if (!j.ok) alert('回应失败: ' + JSON.stringify(j));
+    setTimeout(render, 150);
+  }
+
+  async function doCancel(request_id) {
+    if (!confirm('取消这条求助？')) return;
+    const r = await fetch('/api/help/cancel', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ request_id, cancelled_by: 'viewer' })
+    });
+    const j = await r.json();
+    if (!j.ok) alert('取消失败: ' + JSON.stringify(j));
+    setTimeout(render, 150);
+  }
+
+  async function render() {
+    const list = $('list');
+    const rows = await fetchList();
+    $('counter').textContent = `${rows.length} 条`;
+    if (!rows.length) {
+      list.innerHTML = '<div class="empty">暂无求助记录</div>';
+      return;
+    }
+    list.innerHTML = '';
+    rows.forEach(row => list.appendChild(card(row)));
+  }
+
+  $('btnRefresh').onclick = render;
+  $('device').onchange = render;
+  $('statusFilter').onchange = render;
+  setInterval(render, 3000);
+  render();
+})();
+</script>

@@ -25,6 +25,8 @@ const PORT = +(process.env.PORT || 3001);
 const PULL_TIMEOUT_MS = +(process.env.PULL_TIMEOUT_MS || 8000);
 const RESULT_TIMEOUT_MS = +(process.env.RESULT_TIMEOUT_MS || 12000);
 const CLOCK_SKEW_MS = +(process.env.CLOCK_SKEW_MS || 5000);
+const HELP_EXPIRE_MS = +(process.env.HELP_EXPIRE_MS || 60000);
+const HELP_KINDS = ['ack', 'calling', 'message', 'help'];
 
 const app = express();
 app.use(express.json({ limit: '64kb' }));
@@ -83,6 +85,36 @@ db.serialize(() => {
     pause_periodic INTEGER NOT NULL DEFAULT 0,
     updated_ms INTEGER NOT NULL
   )`);
+
+  db.run(`CREATE TABLE IF NOT EXISTS frames(
+    device_id   TEXT PRIMARY KEY,
+    ts_ms       INTEGER NOT NULL,
+    bytes       INTEGER NOT NULL,
+    received_ms INTEGER NOT NULL,
+    n           INTEGER NOT NULL DEFAULT 1
+  )`);
+
+  // Week3: 按键触发求助事件 + 本地/远端/查看者三层状态
+  db.run(`CREATE TABLE IF NOT EXISTS help_requests(
+    request_id         TEXT PRIMARY KEY,
+    device_id          TEXT NOT NULL,
+    source             TEXT NOT NULL,
+    action             TEXT NOT NULL DEFAULT 'help_request',
+    status             TEXT NOT NULL,
+    created_ms         INTEGER NOT NULL,
+    cancelled_ms       INTEGER,
+    cancelled_by       TEXT,
+    responded_ms       INTEGER,
+    responded_by       TEXT,
+    response_kind      TEXT,
+    response_text      TEXT,
+    expired_ms         INTEGER,
+    expire_deadline_ms INTEGER
+  )`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_help_dev_status
+      ON help_requests(device_id, status, created_ms DESC)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_help_created
+      ON help_requests(created_ms DESC)`);
 });
 
 function safeDev(id) {
@@ -428,6 +460,119 @@ function sweepTimeouts() {
 setInterval(sweepTimeouts, 500);
 sweepTimeouts();
 
+// ---------------------------------------------------------------- camera ----
+// 内存缓存最新帧，MJPEG 不走磁盘，降低推送延迟
+const frameMem = new Map(); // device -> {buf, ts_ms, n, received_ms}
+
+app.post('/api/frame', express.raw({ type: () => true, limit: '4mb' }), (req, res) => {
+  const dev = safeDev(req.query.device);
+  if (!dev) return res.status(400).json({ ok: false, error: 'missing ?device=' });
+  const buf = req.body;
+  if (!Buffer.isBuffer(buf) || buf.length < 128)
+    return res.status(400).json({ ok: false, error: 'body too small' });
+  if (!(buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff))
+    return res.status(415).json({ ok: false, error: 'not a JPEG (bad SOI)' });
+
+  const rawTs = Number(req.query.ts_ms);
+  const ts = (Number.isFinite(rawTs) && rawTs > 0) ? rawTs : Date.now();
+  const received_ms = Date.now();
+  const prev = frameMem.get(dev) || { n: 0 };
+  const n = prev.n + 1;
+  frameMem.set(dev, { buf, ts_ms: ts, n, received_ms });
+
+  const dst = path.join(FRAME_DIR, dev + '.jpg');
+  const tmp = dst + '.tmp';
+  fs.writeFile(tmp, buf, () => {
+    fs.rename(tmp, dst, () => {
+      db.run(
+        `INSERT INTO frames(device_id,ts_ms,bytes,received_ms,n) VALUES(?,?,?,?,?)
+         ON CONFLICT(device_id) DO UPDATE SET
+           ts_ms=excluded.ts_ms, bytes=excluded.bytes,
+           received_ms=excluded.received_ms, n=excluded.n`,
+        [dev, ts, buf.length, received_ms, n],
+        e => e ? res.status(500).json({ ok: false, error: e.message })
+               : res.json({ ok: true, device: dev, bytes: buf.length, ts_ms: ts, n })
+      );
+    });
+  });
+});
+
+app.get('/api/frame/:device', (req, res) => {
+  const dev = safeDev(req.params.device);
+  const mem = frameMem.get(dev);
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+  res.type('image/jpeg');
+  if (mem && mem.buf && mem.buf.length > 128) {
+    return res.end(mem.buf);
+  }
+  const file = path.join(FRAME_DIR, dev + '.jpg');
+  if (!dev || !fs.existsSync(file))
+    return res.status(404).json({ ok: false, error: 'no frame for ' + (dev || '?') });
+  fs.createReadStream(file).pipe(res);
+});
+
+app.get('/api/frames', (_req, res) => {
+  db.all(
+    `SELECT device_id, ts_ms, bytes, received_ms, n FROM frames ORDER BY received_ms DESC`,
+    (e, rows) => res.json({ ok: !e, data: rows || [] })
+  );
+});
+
+// MJPEG 准实时流：浏览器 <img src="/api/mjpeg/:device"> 可直接播。
+// 每收到一帧（文件 mtime/n 变化）就推出一个 part，约等于板端拍帧频率。
+app.get('/api/mjpeg/:device', (req, res) => {
+  const dev = safeDev(req.params.device);
+  const file = path.join(FRAME_DIR, dev + '.jpg');
+  if (!dev) return res.status(400).end();
+
+  res.writeHead(200, {
+    'Content-Type': 'multipart/x-mixed-replace; boundary=frame',
+    'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+    'Pragma': 'no-cache',
+    'Connection': 'close',
+  });
+
+  let lastN = -1;
+  let closed = false;
+  const stop = () => { closed = true; };
+  req.on('close', stop);
+  res.on('close', stop);
+
+  const tick = () => {
+    if (closed) return;
+    const mem = frameMem.get(dev);
+    if (mem && mem.buf && mem.buf.length > 128 && mem.n !== lastN) {
+      lastN = mem.n;
+      res.write(
+        `--frame\r\nContent-Type: image/jpeg\r\nContent-Length: ${mem.buf.length}\r\n\r\n`
+      );
+      res.write(mem.buf);
+      res.write('\r\n');
+      setTimeout(tick, 20);
+      return;
+    }
+    // 内存未就绪时回退读盘
+    if (!mem) {
+      fs.readFile(file, (e2, buf) => {
+        if (closed || e2 || !buf || buf.length < 128) {
+          setTimeout(tick, 80);
+          return;
+        }
+        lastN = -2;
+        res.write(
+          `--frame\r\nContent-Type: image/jpeg\r\nContent-Length: ${buf.length}\r\n\r\n`
+        );
+        res.write(buf);
+        res.write('\r\n');
+        setTimeout(tick, 20);
+      });
+      return;
+    }
+    setTimeout(tick, 30);
+  };
+  tick();
+});
+
 app.get('/api/health', (_req, res) => res.json({
   ok: true,
   ts_ms: Date.now(),
@@ -435,25 +580,210 @@ app.get('/api/health', (_req, res) => res.json({
   pull_timeout_ms: PULL_TIMEOUT_MS,
   result_timeout_ms: RESULT_TIMEOUT_MS,
   clock_skew_ms: CLOCK_SKEW_MS,
+  help_expire_ms: HELP_EXPIRE_MS,
   lan_ips: lanIPs(),
   rule: 'completed requires new observation linked to request_id; old values cannot complete'
 }));
+
+// --------------------------------------------------------- week3: help ----
+
+function safeBy(s) {
+  return String(s || 'viewer').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 32) || 'viewer';
+}
+
+app.post('/api/help/trigger', (req, res) => {
+  const device_id = safeDev(req.body && req.body.device_id);
+  if (!device_id)
+    return res.status(400).json({ ok: false, error: 'device_id required' });
+  const source = (req.body && req.body.source) || 'web_sim';
+  if (!/^[A-Za-z0-9_]{1,32}$/.test(source))
+    return res.status(400).json({ ok: false, error: 'unsupported source' });
+  const now = Date.now();
+  const request_id = 'help_' + now.toString(36) + '_' + crypto.randomBytes(3).toString('hex');
+  db.run(
+    `INSERT INTO help_requests(
+      request_id, device_id, source, action, status, created_ms, expire_deadline_ms
+    ) VALUES(?,?,?,?,?,?,?)`,
+    [request_id, device_id, source, 'help_request', 'remote_received', now, now + HELP_EXPIRE_MS],
+    err => {
+      if (err) return res.status(500).json({ ok: false, error: err.message });
+      res.status(201).json({
+        ok: true,
+        request_id,
+        device_id,
+        source,
+        status: 'remote_received',
+        received_ms: now,
+        expire_deadline_ms: now + HELP_EXPIRE_MS
+      });
+    }
+  );
+});
+
+app.get('/api/help/list', (req, res) => {
+  const dev = safeDev(req.query.device);
+  const limit = Math.min(200, Math.max(1, +(req.query.limit || 40)));
+  const status = req.query.status ? String(req.query.status) : null;
+  if (status && !['remote_received', 'viewer_responded', 'cancelled', 'expired'].includes(status))
+    return res.status(400).json({ ok: false, error: 'unsupported status' });
+
+  const where = [];
+  const params = [];
+  if (dev) { where.push('device_id=?'); params.push(dev); }
+  if (status) { where.push('status=?'); params.push(status); }
+  const clause = where.length ? 'WHERE ' + where.join(' AND ') : '';
+  db.all(
+    `SELECT * FROM help_requests ${clause} ORDER BY created_ms DESC LIMIT ?`,
+    [...params, limit],
+    (e, rows) => res.json({ ok: !e, data: rows || [] })
+  );
+});
+
+app.get('/api/help/active', (req, res) => {
+  const dev = safeDev(req.query.device);
+  const where = "status='remote_received'";
+  const params = dev ? [dev] : [];
+  const devClause = dev ? ' AND device_id=?' : '';
+  db.all(
+    `SELECT * FROM help_requests WHERE ${where}${devClause} ORDER BY created_ms DESC LIMIT 100`,
+    params,
+    (e, rows) => res.json({ ok: !e, data: rows || [] })
+  );
+});
+
+app.get('/api/help/:id', (req, res) => {
+  const id = String(req.params.id || '');
+  if (!id) return res.status(400).json({ ok: false, error: 'id required' });
+  db.get(
+    `SELECT * FROM help_requests WHERE request_id=?`,
+    [id],
+    (e, row) => {
+      if (e) return res.status(500).json({ ok: false, error: e.message });
+      if (!row) return res.status(404).json({ ok: false, error: 'not found' });
+      res.json({ ok: true, data: row });
+    }
+  );
+});
+
+app.get('/api/help/:id/poll', (req, res) => {
+  const id = String(req.params.id || '');
+  if (!id) return res.status(400).json({ ok: false, error: 'id required' });
+  const since = Number.isFinite(+req.query.since_ms) ? +req.query.since_ms : 0;
+  db.get(`SELECT * FROM help_requests WHERE request_id=?`, [id], (e, row) => {
+    if (e) return res.status(500).json({ ok: false, error: e.message });
+    if (!row) return res.status(404).json({ ok: false, error: 'not found' });
+
+    const respondedAt = row.responded_ms ? +row.responded_ms : 0;
+    const cancelledAt = row.cancelled_ms ? +row.cancelled_ms : 0;
+    const expiredAt = row.expired_ms ? +row.expired_ms : 0;
+    const latest = Math.max(respondedAt, cancelledAt, expiredAt);
+    if (latest > since) {
+      return res.json({ ok: true, changed: true, data: row });
+    }
+    res.json({ ok: true, changed: false, data: row });
+  });
+});
+
+app.post('/api/help/respond', (req, res) => {
+  const b = req.body || {};
+  const request_id = b.request_id ? String(b.request_id) : '';
+  const kind = b.kind ? String(b.kind) : '';
+  const text = b.text ? String(b.text).slice(0, 500) : null;
+  const responded_by = safeBy(b.responded_by);
+  if (!request_id)
+    return res.status(400).json({ ok: false, error: 'request_id required' });
+  if (!HELP_KINDS.includes(kind))
+    return res.status(400).json({ ok: false, error: `unsupported_kind (${HELP_KINDS.join('|')})` });
+  const now = Date.now();
+  db.run(
+    `UPDATE help_requests
+        SET status='viewer_responded', responded_ms=?, responded_by=?, response_kind=?, response_text=?
+      WHERE request_id=? AND status='remote_received'`,
+    [now, responded_by, kind, text, request_id],
+    function (err) {
+      if (err) return res.status(500).json({ ok: false, error: err.message });
+      if (this.changes < 1) {
+        return res.json({ ok: true, changed: 0, status: 'already_final' });
+      }
+      res.json({ ok: true, changed: 1, status: 'viewer_responded' });
+    }
+  );
+});
+
+app.post('/api/help/cancel', (req, res) => {
+  const b = req.body || {};
+  const request_id = b.request_id ? String(b.request_id) : '';
+  const cancelled_by = safeBy(b.cancelled_by);
+  if (!request_id)
+    return res.status(400).json({ ok: false, error: 'request_id required' });
+  if (cancelled_by !== 'wearer' && cancelled_by !== 'viewer')
+    return res.status(400).json({ ok: false, error: 'cancelled_by must be wearer|viewer' });
+  const now = Date.now();
+  db.run(
+    `UPDATE help_requests SET status='cancelled', cancelled_ms=?, cancelled_by=?
+      WHERE request_id=? AND status='remote_received'`,
+    [now, cancelled_by, request_id],
+    function (err) {
+      if (err) return res.status(500).json({ ok: false, error: err.message });
+      if (this.changes < 1) {
+        return res.json({ ok: true, changed: 0, status: 'already_final' });
+      }
+      res.json({ ok: true, changed: 1, status: 'cancelled', cancelled_by });
+    }
+  );
+});
+
+app.post('/api/help/expire', (req, res) => {
+  const b = req.body || {};
+  const request_id = b.request_id ? String(b.request_id) : '';
+  if (!request_id)
+    return res.status(400).json({ ok: false, error: 'request_id required' });
+  const now = Date.now();
+  db.run(
+    `UPDATE help_requests SET status='expired', expired_ms=?
+      WHERE request_id=? AND status='remote_received'`,
+    [now, request_id],
+    function (err) {
+      if (err) return res.status(500).json({ ok: false, error: err.message });
+      if (this.changes < 1) {
+        return res.json({ ok: true, changed: 0, status: 'already_final' });
+      }
+      res.json({ ok: true, changed: 1, status: 'expired' });
+    }
+  );
+});
+
+function sweepHelpTimeouts() {
+  const now = Date.now();
+  db.run(
+    `UPDATE help_requests SET status='expired', expired_ms=?
+      WHERE status='remote_received' AND expire_deadline_ms IS NOT NULL AND expire_deadline_ms < ?`,
+    [now, now]
+  );
+}
+setInterval(sweepHelpTimeouts, 1000);
+sweepHelpTimeouts();
 
 if (require.main === module) {
   app.listen(PORT, () => {
     const ips = lanIPs();
     const primary = ips[0] || '127.0.0.1';
     console.log('');
-    console.log('  Week2 Remote Collect server');
+    console.log('  Week2/3 · Remote Collect + Button Help server');
     console.log('  ----------------------------------------------------------');
     console.log(`  Local     : http://127.0.0.1:${PORT}/`);
     ips.forEach(ip => console.log(`  LAN       : http://${ip}:${PORT}/`));
     console.log('');
     console.log(`  Board poll : http://${primary}:${PORT}/api/cmd/pull?device=709C`);
     console.log(`  Dashboard  : http://${primary}:${PORT}/?device=709C`);
+    console.log(`  Wearer     : http://${primary}:${PORT}/wearer.html?device=709C`);
+    console.log(`  Help inbox : http://${primary}:${PORT}/help.html?device=709C`);
     console.log(`  Simulate   : node simulate-board.js 709C 1000 http://127.0.0.1:${PORT}`);
     console.log('');
   });
 }
 
-module.exports = { app, db, observationQualifies, newRequestId, PULL_TIMEOUT_MS, RESULT_TIMEOUT_MS, CLOCK_SKEW_MS };
+module.exports = {
+  app, db, observationQualifies, newRequestId,
+  PULL_TIMEOUT_MS, RESULT_TIMEOUT_MS, CLOCK_SKEW_MS, HELP_EXPIRE_MS, HELP_KINDS
+};

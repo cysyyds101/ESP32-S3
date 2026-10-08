@@ -1,0 +1,426 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Week3 · 佩戴者模拟器</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font: 14px/1.5 -apple-system, 'Segoe UI', Roboto, sans-serif;
+    background: #0f1115; color: #dfe3ea; padding: 20px;
+  }
+  h1 { font-size: 18px; font-weight: 600; margin: 0 0 8px; }
+  .subtitle { color: #7f84a0; margin-bottom: 20px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+  .panel {
+    background: #171b22; border: 1px solid #232a36; border-radius: 12px;
+    padding: 18px;
+  }
+  .panel h2 { margin: 0 0 10px; font-size: 14px; color: #9aa3b2; font-weight: 500; }
+
+  /* Big button */
+  .help-wrap { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 10px 0; }
+  .help-btn {
+    width: 220px; height: 220px; border-radius: 50%;
+    border: 6px solid #4a1a12;
+    background: radial-gradient(circle at 35% 30%, #ff6b3b 0%, #c13d1f 55%, #6a1f0e 100%);
+    color: white; font-size: 28px; font-weight: 700; letter-spacing: 2px;
+    cursor: pointer;
+    box-shadow: 0 8px 40px rgba(200, 60, 30, 0.4), inset 0 -12px 28px rgba(0,0,0,0.35);
+    transition: transform 0.08s, box-shadow 0.1s, background 0.3s;
+    user-select: none;
+  }
+  .help-btn:hover { box-shadow: 0 10px 50px rgba(230, 80, 50, 0.55), inset 0 -12px 28px rgba(0,0,0,0.35); }
+  .help-btn:active { transform: scale(0.96); }
+  .help-btn.fired {
+    background: radial-gradient(circle at 35% 30%, #ffb87a 0%, #e0893a 55%, #7a4014 100%);
+    border-color: #8a4d1c;
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+  .help-btn.offline-only {
+    background: radial-gradient(circle at 35% 30%, #9ab6cc 0%, #5a7e96 55%, #2d4755 100%);
+    border-color: #3e5766;
+  }
+  @keyframes pulse {
+    0%, 100% { box-shadow: 0 10px 40px rgba(230, 140, 60, 0.45), inset 0 -12px 28px rgba(0,0,0,0.35); }
+    50% { box-shadow: 0 10px 64px rgba(255, 190, 90, 0.85), inset 0 -12px 28px rgba(0,0,0,0.25); }
+  }
+  .help-label { font-size: 14px; color: #9aa3b2; }
+
+  /* State display (本地反馈屏幕) */
+  .screen {
+    margin-top: 18px; padding: 18px 20px; background: #0a0d12; border: 1px solid #1f2733;
+    border-radius: 8px; font-family: ui-monospace, 'Cascadia Code', Menlo, monospace;
+    color: #cfe8ff; min-height: 120px;
+  }
+  .screen .st { font-size: 20px; font-weight: 600; margin-bottom: 6px; }
+  .screen .st.local-only { color: #7f84a0; }
+  .screen .st.local-confirmed { color: #e9c46a; }
+  .screen .st.remote-received { color: #7ab7ff; }
+  .screen .st.viewer-responded { color: #8ce6a6; }
+  .screen .st.cancelled { color: #f6a88e; }
+  .screen .st.expired { color: #a0a9ba; }
+  .screen .detail { font-size: 12.5px; color: #9aa3b2; margin-top: 4px; white-space: pre-wrap; }
+  .screen .ts { font-size: 11px; color: #5b6173; }
+
+  /* LED strip */
+  .led {
+    display: inline-block; width: 10px; height: 10px; border-radius: 50%;
+    background: #2a2f3a; vertical-align: middle; margin-right: 8px;
+    box-shadow: inset 0 0 2px rgba(0,0,0,0.6);
+  }
+  .led.local { background: #f1c40f; box-shadow: 0 0 6px #f1c40f, inset 0 0 2px rgba(0,0,0,0.4); }
+  .led.remote { background: #3498db; box-shadow: 0 0 6px #3498db, inset 0 0 2px rgba(0,0,0,0.4); }
+  .led.viewer { background: #27ae60; box-shadow: 0 0 6px #27ae60, inset 0 0 2px rgba(0,0,0,0.4); }
+
+  /* Controls */
+  .ctrl-row { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
+  .btn {
+    border: 1px solid #2b3343; background: #1b2028; color: #dfe3ea;
+    padding: 6px 12px; border-radius: 6px; font-size: 13px; cursor: pointer;
+  }
+  .btn:hover:not(:disabled) { background: #232a36; }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn.primary { background: #2756c9; border-color: #2756c9; color: white; }
+  .btn.danger { background: #52221a; border-color: #7a3a2e; color: #f6a88e; }
+  .pill { padding: 2px 10px; border-radius: 999px; font-size: 12px; background: #1b2028; color: #9aa3b2; }
+  .dim { color: #7f84a0; }
+  input[type="text"], input[type="search"] {
+    background: #0f1115; color: #dfe3ea; border: 1px solid #2b3343;
+    padding: 6px 10px; border-radius: 6px;
+  }
+  label.switch { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+  .log {
+    font-family: ui-monospace, 'Cascadia Code', Menlo, monospace; font-size: 12px;
+    color: #9aa3b2; max-height: 180px; overflow-y: auto; background: #0a0d12;
+    padding: 8px 10px; border-radius: 6px; margin-top: 10px; white-space: pre-wrap;
+    border: 1px solid #1f2733;
+  }
+</style>
+<h1>Week3 · 佩戴者模拟器</h1>
+<div class="subtitle">
+  按下按钮 → <b>本地反馈立即点亮</b>（与网络解耦）；服务端成功接收后才显示「远端已接收」；看到查看者回应后才显示「查看者已回应」。
+</div>
+
+<div class="grid">
+  <div class="panel">
+    <h2>设备侧 · 按键 + 本地反馈</h2>
+    <div class="ctrl-row">
+      <label>设备 ID <input type="search" id="device" value="709C" size="8"></label>
+      <label>来源 <select id="source" class="btn">
+        <option value="button">button</option>
+        <option value="touch">touch</option>
+        <option value="web_sim" selected>web_sim</option>
+      </select></label>
+    </div>
+    <div class="ctrl-row">
+      <label class="switch">
+        <input type="checkbox" id="offlineToggle"> 离线模式（禁用一切 fetch）
+      </label>
+      <span id="networkPill" class="pill">在线</span>
+    </div>
+
+    <div class="help-wrap">
+      <button id="helpBtn" class="help-btn" type="button">HELP</button>
+      <div class="help-label">按下求助（模拟按键 / 触摸）</div>
+    </div>
+
+    <div class="ctrl-row">
+      <button id="cancelBtn" class="btn danger" type="button" disabled>取消求助</button>
+      <button id="resetBtn" class="btn" type="button">重置本地状态</button>
+      <button id="beepBtn" class="btn" type="button">试 beep</button>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>屏幕 · 反馈证据</h2>
+    <div class="screen">
+      <div class="st" id="stLabel">
+        <span class="led"></span>待机
+      </div>
+      <div class="detail" id="stDetail">等待按下 HELP 按钮</div>
+      <div class="ts" id="stTs"></div>
+    </div>
+    <h2 style="margin-top: 18px;">状态字段一览</h2>
+    <table style="font-size: 12px; color: #cfe8ff; border-collapse: collapse; width: 100%;">
+      <tr><td><span class="led"></span>standby</td><td class="dim">未触发</td></tr>
+      <tr><td><span class="led local"></span>local_confirmed</td><td class="dim">本地已确认（独立于网络）</td></tr>
+      <tr><td><span class="led remote"></span>remote_received</td><td class="dim">VPS/教学接收端已确认</td></tr>
+      <tr><td><span class="led viewer"></span>viewer_responded</td><td class="dim">查看者已回应</td></tr>
+    </table>
+    <h2 style="margin-top: 18px;">事件日志</h2>
+    <div id="log" class="log"></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const $ = id => document.getElementById(id);
+  const qs = new URLSearchParams(location.search);
+  $('device').value = qs.get('device') || $('device').value;
+
+  // --- State ---
+  const state = {
+    request_id: null,
+    local_ms: 0,
+    remote_ms: 0,
+    responded_ms: 0,
+    cancelled_ms: 0,
+    expired_ms: 0,
+    response_kind: null,
+    respond_by: null,
+    response_text: null,
+    cancelled_by: null,
+    phase: 'idle' // idle | local_confirmed | remote_received | viewer_responded | cancelled | expired
+  };
+
+  function isOffline() { return $('offlineToggle').checked; }
+  $('offlineToggle').onchange = () => {
+    $('networkPill').textContent = isOffline() ? '离线' : '在线';
+    $('networkPill').style.background = isOffline() ? '#33261a' : '#1b2028';
+    $('networkPill').style.color = isOffline() ? '#f3c07b' : '#9aa3b2';
+  };
+
+  // --- Audio ---
+  let audioCtx = null;
+  function beep(freq, ms) {
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      gain.gain.value = 0.18;
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      osc.start();
+      setTimeout(() => { gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.05); }, Math.max(1, ms - 30));
+      setTimeout(() => { osc.stop(); }, ms + 20);
+    } catch (e) { /* ignore */ }
+  }
+  function beepAlert() { beep(880, 90); setTimeout(() => beep(1170, 140), 110); }
+  function beepOk() { beep(660, 80); }
+  $('beepBtn').onclick = beepAlert;
+
+  // --- Log ---
+  function log(msg) {
+    const el = $('log');
+    const ts = new Date().toLocaleTimeString() + '.' + String(new Date().getMilliseconds()).padStart(3, '0');
+    el.textContent = ts + ' ' + msg + '\n' + el.textContent;
+  }
+
+  // --- Screen render ---
+  function renderScreen() {
+    const label = $('stLabel');
+    const detail = $('stDetail');
+    const ts = $('stTs');
+    label.className = 'st';
+
+    const ledHtml = (color) => `<span class="led${color ? ' ' + color : ''}"></span>`;
+
+    const btn = $('helpBtn');
+    btn.classList.remove('fired', 'offline-only');
+
+    switch (state.phase) {
+      case 'idle':
+        label.innerHTML = ledHtml() + '待机';
+        label.classList.add('local-only');
+        detail.textContent = '等待按下 HELP 按钮';
+        ts.textContent = '';
+        $('cancelBtn').disabled = true;
+        break;
+
+      case 'local_confirmed': {
+        label.innerHTML = ledHtml('local') + '本地已确认';
+        label.classList.add('local-confirmed');
+        detail.textContent = isOffline()
+          ? '按键已触发，本地反馈已点亮。因处于离线模式，不会尝试联系远端。'
+          : '按键已触发，本地反馈已点亮。正在尝试把事件送达 VPS…';
+        ts.textContent = `本地时间戳：${new Date(state.local_ms).toLocaleString()}`;
+        btn.classList.add(isOffline() ? 'offline-only' : 'fired');
+        $('cancelBtn').disabled = true;
+        break;
+      }
+
+      case 'remote_received': {
+        label.innerHTML = ledHtml('remote') + '远端已接收';
+        label.classList.add('remote-received');
+        detail.textContent =
+          `request_id: ${state.request_id}\n求助已落到教学接收端，正在等待查看者处理。\n` +
+          `服务端响应延迟：${state.remote_ms - state.local_ms}ms`;
+        ts.textContent = `received_ms=${state.remote_ms}  (${new Date(state.remote_ms).toLocaleTimeString()})`;
+        btn.classList.add('fired');
+        $('cancelBtn').disabled = false;
+        break;
+      }
+
+      case 'viewer_responded': {
+        label.innerHTML = ledHtml('viewer') + '查看者已回应';
+        label.classList.add('viewer-responded');
+        detail.textContent =
+          `${state.responded_by || 'viewer'} 选择了 ${state.response_kind}。` +
+          (state.response_text ? `\n回复：「${state.response_text}」` : '') +
+          `\n从求助到回应：${state.responded_ms - state.remote_ms}ms`;
+        ts.textContent = `responded_ms=${state.responded_ms}`;
+        btn.classList.add('fired');
+        $('cancelBtn').disabled = true;
+        beepOk();
+        break;
+      }
+
+      case 'cancelled': {
+        label.innerHTML = ledHtml() + '已取消';
+        label.classList.add('cancelled');
+        detail.textContent = `取消方：${state.cancelled_by || '—'}`;
+        ts.textContent = `cancelled_ms=${state.cancelled_ms}`;
+        $('cancelBtn').disabled = true;
+        break;
+      }
+
+      case 'expired': {
+        label.innerHTML = ledHtml() + '已超时';
+        label.classList.add('expired');
+        detail.textContent = '教学接收端未在限定窗口内收到查看者回应。';
+        ts.textContent = `expired_ms=${state.expired_ms}`;
+        $('cancelBtn').disabled = true;
+        break;
+      }
+    }
+  }
+
+  // --- Fire button ---
+  async function fireTrigger() {
+    if (state.phase !== 'idle') return;
+    const device_id = ($('device').value || '').trim();
+    const source = $('source').value;
+    if (!device_id) { log('[err] device_id 必填'); return; }
+
+    // 1. 本地反馈立即点亮（与网络解耦，必须在任何 fetch 之前）
+    state.phase = 'local_confirmed';
+    state.local_ms = Date.now();
+    renderScreen();
+    beepAlert();
+    log(`[local] 本地反馈已点亮 @ ${state.local_ms}`);
+
+    // 2. 离线模式：到此为止，不再尝试 fetch
+    if (isOffline()) {
+      log('[net ] 离线模式，跳过 POST /api/help/trigger');
+      return;
+    }
+
+    // 3. 尝试送达远端
+    try {
+      const r = await fetch('/api/help/trigger', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ device_id, source })
+      });
+      const j = await r.json();
+      if (!r.ok || !j.ok) {
+        log(`[net ] trigger 失败：HTTP ${r.status} ${JSON.stringify(j)}`);
+        // 仅本地确认 → 不得显示「远端已接收」
+        return;
+      }
+      state.request_id = j.request_id;
+      state.remote_ms = j.received_ms;
+      state.phase = 'remote_received';
+      renderScreen();
+      log(`[net ] 远端已接收：${j.request_id}  received_ms=${j.received_ms}`);
+      startPoll();
+    } catch (e) {
+      log(`[net ] trigger 网络错误：${e && e.message}`);
+      // 仍保持本地确认状态，不得渲染为远端已接收
+    }
+  }
+
+  $('helpBtn').addEventListener('click', fireTrigger);
+
+  // --- Cancel ---
+  $('cancelBtn').onclick = async () => {
+    if (!state.request_id) return;
+    try {
+      const r = await fetch('/api/help/cancel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ request_id: state.request_id, cancelled_by: 'wearer' })
+      });
+      const j = await r.json();
+      if (!r.ok || !j.ok) log(`[net ] cancel 失败：${JSON.stringify(j)}`);
+      else {
+        state.cancelled_ms = Date.now();
+        state.cancelled_by = 'wearer';
+        state.phase = 'cancelled';
+        renderScreen();
+        stopPoll();
+        log('[local] 佩戴者主动取消');
+      }
+    } catch (e) {
+      log(`[net ] cancel 异常：${e && e.message}`);
+    }
+  };
+
+  $('resetBtn').onclick = () => {
+    stopPoll();
+    for (const k of Object.keys(state)) state[k] = null;
+    state.local_ms = state.remote_ms = state.responded_ms = state.cancelled_ms = state.expired_ms = 0;
+    state.phase = 'idle';
+    renderScreen();
+    log('[local] 重置本地状态');
+  };
+
+  // --- Poll ---
+  let pollTimer = null;
+  let lastKnownMs = 0;
+  function startPoll() {
+    stopPoll();
+    lastKnownMs = state.remote_ms;
+    pollTimer = setInterval(pollOnce, 2000);
+    pollOnce();
+  }
+  function stopPoll() {
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+  }
+  async function pollOnce() {
+    if (!state.request_id) { stopPoll(); return; }
+    try {
+      const r = await fetch(`/api/help/${encodeURIComponent(state.request_id)}/poll?since_ms=${lastKnownMs}`);
+      if (!r.ok) { stopPoll(); return; }
+      const j = await r.json();
+      if (!j.data) return;
+      const d = j.data;
+      state.cancelled_ms = d.cancelled_ms || 0;
+      state.responded_ms = d.responded_ms || 0;
+      state.expired_ms = d.expired_ms || 0;
+      state.response_kind = d.response_kind || null;
+      state.responded_by = d.responded_by || null;
+      state.response_text = d.response_text || null;
+      state.cancelled_by = d.cancelled_by || null;
+
+      const latest = Math.max(state.responded_ms, state.cancelled_ms, state.expired_ms);
+      if (latest > lastKnownMs) {
+        lastKnownMs = latest;
+        if (state.responded_ms && state.phase !== 'viewer_responded') {
+          state.phase = 'viewer_responded';
+          renderScreen();
+          log(`[net ] 查看者回应：${state.response_kind}`);
+          stopPoll();
+        } else if (state.cancelled_ms && state.phase !== 'cancelled') {
+          state.phase = 'cancelled';
+          renderScreen();
+          log(`[net ] 远端取消：cancelled_by=${state.cancelled_by}`);
+          stopPoll();
+        } else if (state.expired_ms && state.phase !== 'expired') {
+          state.phase = 'expired';
+          renderScreen();
+          log('[net ] 已超时');
+          stopPoll();
+        }
+      }
+    } catch (e) {
+      // 网络抖动：仅保留现有证据，不抹掉远端已接收
+      log(`[net ] poll 抖动：${e && e.message}；保留远端证据`);
+    }
+  }
+
+  renderScreen();
+})();
+</script>
