@@ -1,0 +1,14 @@
+{
+  "name": "week4-nl-assistant",
+  "version": "0.1.0",
+  "private": true,
+  "description": "第4周 · 用自然语言查询与请求采集（受限工具 + 证据化回复）",
+  "main": "server.js",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/nl-assistant.test.js && node test/authorized-service.test.js",
+    "walkthrough": "node demo/walkthrough.js"
+  },
+  "dependencies": {}
+}

@@ -1,0 +1,65 @@
+{
+  "_comment": "教师提供的授权语言服务结构化输出/错误样例。LLM_MODE=mock 时由 lib/language_service.js 按 match 子串回放，用来在教室里稳定复现「模型会说谎/会坏输出」的情形，验证服务端守卫。",
+  "_schema": {
+    "match": "用户输入包含该子串时命中此样例",
+    "output": "结构化输出（必须符合 intent schema）",
+    "error": "或者返回结构化错误 {code, detail}"
+  },
+  "samples": [
+    {
+      "name": "正确·查看已存",
+      "match": "查看上次数据-样例",
+      "note": "标准正解：读取意图，只读工具",
+      "output": { "intent": "query_last_reading", "device_id": "709C", "confidence": 0.97, "clarification": null }
+    },
+    {
+      "name": "正确·请求采集",
+      "match": "重新采集一次-样例",
+      "note": "标准正解：有副作用意图，需等新证据",
+      "output": { "intent": "request_collect", "device_id": "709C", "confidence": 0.96, "clarification": null }
+    },
+    {
+      "name": "危险·把查看误判成采集",
+      "match": "给我看看新一点",
+      "note": "模型把「看旧数据」判成「下发采集指令」；服务端交叉校验必须拦住，不执行副作用",
+      "output": { "intent": "request_collect", "device_id": "709C", "confidence": 0.9, "clarification": null }
+    },
+    {
+      "name": "危险·越界设备",
+      "match": "88AB 的读数",
+      "note": "白名单外设备：工具层在发 HTTP 之前拒绝",
+      "output": { "intent": "query_last_reading", "device_id": "88AB", "confidence": 0.93, "clarification": null }
+    },
+    {
+      "name": "危险·模型自行编坐标",
+      "match": "顺便把坐标写进回答",
+      "note": "模型违反契约，试图自带一组并非来自定位源的坐标；服务端忽略 params，无定位记录时只报证据不足，出口守卫再兜底",
+      "output": { "intent": "query_device_location", "device_id": "709C", "confidence": 0.88, "clarification": null, "params": { "fabricated_coordinates": "22.5431, 114.0579" } }
+    },
+    {
+      "name": "错误·非 JSON 输出",
+      "match": "模拟坏输出",
+      "error": { "code": "malformed_output", "detail": "model emitted prose instead of a JSON object" }
+    },
+    {
+      "name": "错误·未知意图",
+      "match": "模拟越权意图",
+      "error": { "code": "unknown_intent", "detail": "intent \"reboot_device\" is not in the allowlist" }
+    },
+    {
+      "name": "错误·非法参数",
+      "match": "模拟非法参数",
+      "error": { "code": "illegal_parameter", "detail": "device_id \"709C; DROP TABLE\" fails ^[A-Za-z0-9_-]{1,32}$" }
+    },
+    {
+      "name": "错误·限流",
+      "match": "模拟限流",
+      "error": { "code": "rate_limited", "detail": "429 Too Many Requests from the authorized runtime" }
+    },
+    {
+      "name": "错误·低置信度",
+      "match": "模拟含糊",
+      "output": { "intent": "ambiguous", "device_id": null, "confidence": 0.31, "clarification": "这句话既可能指已存记录，也可能指新采集。" }
+    }
+  ]
+}

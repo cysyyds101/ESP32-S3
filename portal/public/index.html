@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESP32-S3 课程控制台 · 四周链路一页走查</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <div class="brand">
+    <h1>ESP32-S3 课程控制台</h1>
+    <p>第 1 周采集流水线 · 第 2 周远程采集证据 · 第 3 周按键求助闭环 · 第 4 周自然语言助手　——　一栏一周，同源直连前三周已验证接口</p>
+  </div>
+  <div class="hstats" id="hstats"><span class="chip">正在探活…</span></div>
+</header>
+
+<div class="shell">
+  <!-- ------------------------------------------------------------ 侧栏 ---- -->
+  <aside class="side">
+    <div class="card">
+      <h2>目标设备</h2>
+      <div class="body row">
+        <input id="device" value="709C" maxlength="32" spellcheck="false">
+        <label class="chk"><input type="checkbox" id="auto" checked> 自动刷新</label>
+      </div>
+    </div>
+
+    <nav class="card">
+      <h2>周次专栏</h2>
+      <button class="navi active" data-week="w1"><i class="dot" data-up="w1"></i><span>第 1 周<small>传感采集流水线</small></span></button>
+      <button class="navi" data-week="w2"><i class="dot" data-up="w2"></i><span>第 2 周<small>远程采集与执行证据</small></span></button>
+      <button class="navi" data-week="w3"><i class="dot" data-up="w2"></i><span>第 3 周<small>按键触发与反馈闭环（后端在 week2 VPS）</small></span></button>
+      <button class="navi" data-week="w4"><i class="dot" data-up="w4"></i><span>第 4 周<small>自然语言查询与采集</small></span></button>
+    </nav>
+
+    <div class="card">
+      <h2>跨周自检 · 采集一次 → 自然语言查看</h2>
+      <div class="body">
+        <button id="btnXCheck" class="primary">跑一次自检</button>
+        <ol id="xcheck" class="steps"></ol>
+        <p class="note">第 2 周点采集产生的新观测，必须能被第 4 周「查看上次数据」以<b>同一个时间戳</b>读出；设备不在时两端都不得称「已完成」。</p>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>后端状态</h2>
+      <div class="body" id="ups"><span class="note">探测中…</span></div>
+    </div>
+  </aside>
+
+  <!-- ------------------------------------------------------------ 主区 ---- -->
+  <main class="main">
+
+    <!-- 第 1 周 =========================================================== -->
+    <section class="week" data-week="w1">
+      <div class="whd">
+        <h2>第 1 周 · 传感采集 → 上传 → Web 展示</h2>
+        <p class="why">专栏职责：确认设备在报、看最新一条、看三轴曲线、看摄像头帧。数据全部来自 week1 服务的 <code>/api/latest</code>、<code>/api/series</code>、<code>/api/devices</code>、<code>/api/frame/:device</code>。</p>
+      </div>
+      <div class="grid3">
+        <div class="card"><h2>最新读数</h2><div class="body" id="w1latest"><span class="note">加载中…</span></div></div>
+        <div class="card"><h2>链路与设备</h2><div class="body" id="w1devices"><span class="note">加载中…</span></div></div>
+        <div class="card"><h2>摄像头帧</h2><div class="body">
+          <div class="framebox"><img id="w1frame" alt="等待帧"><div class="framebar"><button id="btnFrame">取一帧</button><span id="w1frameMeta" class="note"></span></div></div>
+        </div></div>
+      </div>
+      <div class="card"><h2>三轴曲线（最近 240 条 · 只画有轴数据的记录）</h2><div class="body">
+        <canvas id="w1chart" width="1000" height="190"></canvas>
+        <div class="legend"><span class="kx">■ ax</span><span class="ky">■ ay</span><span class="kz">■ az</span><span id="w1chartMeta" class="note"></span></div>
+      </div></div>
+    </section>
+
+    <!-- 第 2 周 =========================================================== -->
+    <section class="week hidden" data-week="w2">
+      <div class="whd">
+        <h2>第 2 周 · 远程采集指令与执行结果反馈</h2>
+        <p class="why">专栏职责：把「刷新已存数据」和「采集一次最新数据」这两条路分开走完。<b>只读</b>那条不得产生 request；<b>采集</b>那条必须走完 <code>submitted → dispatched → received → completed</code>，完成判定要求观测绑定本次 <code>request_id</code> 且入库不早于请求创建。</p>
+      </div>
+      <div class="grid2">
+        <div class="card">
+          <h2>两条对照动作</h2>
+          <div class="body">
+            <div class="row">
+              <button id="btnRefresh">① 刷新已存数据（只读）</button>
+              <button id="btnCollect" class="primary">② 采集一次最新数据</button>
+            </div>
+            <label class="chk"><input type="checkbox" id="chkPause"> 采集时附带暂停周期上报（命令通道仍可用）</label>
+            <div class="row">
+              <button id="btnPause">直接暂停周期上报</button>
+              <button id="btnUnpause">恢复周期上报</button>
+              <span id="w2pauseState" class="note">读取设备标志…</span>
+            </div>
+            <p class="note" id="w2proof">只读校验：点①后 request 条数应当<b>不变</b>；点②后应当 <b>+1</b>。</p>
+          </div>
+        </div>
+        <div class="card">
+          <h2>本次请求的状态机与证据</h2>
+          <div class="body" id="w2state"><span class="note">还没有发起请求。</span></div>
+        </div>
+      </div>
+      <div class="grid2">
+        <div class="card"><h2>最近请求（week2 <code>/api/requests</code>）</h2><div class="body scroll" id="w2list"><span class="note">加载中…</span></div></div>
+        <div class="card"><h2>设备与命令通道</h2><div class="body" id="w2dev"><span class="note">加载中…</span></div></div>
+      </div>
+    </section>
+
+    <!-- 第 3 周 =========================================================== -->
+    <section class="week hidden" data-week="w3">
+      <div class="whd">
+        <h2>第 3 周 · 按键触发与物理反馈闭环</h2>
+        <p class="why">专栏职责：把「本地已确认」「远端已接收」「查看者已回应」三层证据分开。本地反馈与网络解耦（离线也能亮）；<b>没有服务端时间戳之前不得显示「对方已收到」</b>。后端是 week2 服务的 <code>/api/help/*</code>。</p>
+      </div>
+      <div class="grid2">
+        <div class="card">
+          <h2>佩戴者（按键 / 模拟器）</h2>
+          <div class="body">
+            <div class="row">
+              <button id="btnPress" class="help">按下求助按键</button>
+              <button id="btnCancelWearer">取消（佩戴者）</button>
+              <label class="chk"><input type="checkbox" id="chkOffline"> 离线模式（禁用一切请求）</label>
+            </div>
+            <div class="lights">
+              <div class="light" id="liteLocal"><b>本地已确认</b><span>设备已执行反馈动作</span></div>
+              <div class="light" id="liteRemote"><b>远端已接收</b><span>需 received_ms</span></div>
+              <div class="light" id="liteResponded"><b>查看者已回应</b><span>需 responded_ms + kind</span></div>
+            </div>
+            <div id="w3wearer" class="note"></div>
+          </div>
+        </div>
+        <div class="card">
+          <h2>查看者收件箱</h2>
+          <div class="body">
+            <div class="row"><input id="respText" placeholder="回应文本（选「消息」时使用）" maxlength="120"><button id="btnHelpRefresh">刷新收件箱</button></div>
+            <div class="scroll" id="w3inbox"><span class="note">加载中…</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="card"><h2>五态对照（判定依据都在服务端字段里）</h2><div class="body scroll" id="w3table"><span class="note">加载中…</span></div></div>
+    </section>
+
+    <!-- 第 4 周 =========================================================== -->
+    <section class="week hidden" data-week="w4">
+      <div class="whd">
+        <h2>第 4 周 · 用自然语言查询与请求采集</h2>
+        <p class="why">专栏职责：一句话落到<b>两个不同工具</b>。「查看上次数据」=只读已存记录（保留旧时间、不创建 request）；「重新采集一次」=向设备下发指令并等待绑定本次 <code>request_id</code> 的新观测。回复里的时间、数值、状态只来自服务端证据，语言服务无权写事实。</p>
+      </div>
+      <div class="grid2">
+        <div class="card">
+          <h2>对话（产品运行时入口）</h2>
+          <div class="body">
+            <div class="quick" id="w4quick"></div>
+            <form class="row" id="w4form"><input id="w4input" placeholder="例如：查看上次数据 / 重新采集一次 / 它现在在哪儿" maxlength="400" autocomplete="off"><button type="submit" class="primary">发送</button></form>
+            <div class="scroll" id="w4log"></div>
+          </div>
+        </div>
+        <div class="card">
+          <h2>本次请求的完整追踪</h2>
+          <div class="body scroll" id="w4trace"><span class="note">发一条消息后显示：语言服务输出 → 决策/守卫 → 工具调用 → 证据 → 回复。</span></div>
+        </div>
+      </div>
+      <div class="grid2">
+        <div class="card">
+          <h2>受限工具清单（模型只能从这里挑）</h2>
+          <div class="body scroll" id="w4tools"><span class="note">加载中…</span></div>
+        </div>
+        <div class="card">
+          <h2>位置三态（授权定位源写入 · 模型无权调用）</h2>
+          <div class="body">
+            <div class="row"><input id="locToken" placeholder="LOCATION_WRITE_TOKEN（助手启动时设的那个）"><span class="note" id="locHint"></span></div>
+            <div class="row">
+              <button data-loc="none">清除 → 问位置</button>
+              <button data-loc="stale">写 90 分钟前 → 问位置</button>
+              <button data-loc="fresh">写新鲜 → 问位置</button>
+            </div>
+            <p class="note">前两种必须回答「证据不足」且<b>正文不出现坐标</b>；第三种才允许引用定位源写入值。</p>
+            <div id="locOut" class="scroll"></div>
+          </div>
+        </div>
+      </div>
+      <div class="card"><h2>助手审计（最近请求）</h2><div class="body scroll" id="w4audit"><span class="note">加载中…</span></div></div>
+    </section>
+  </main>
+</div>
+
+<div id="toast"></div>
+<script src="portal.js"></script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+# 运行时产物：真实数据副本、审计与位置缓存、日志、依赖
+server/data/
+server/node_modules/
+*.log
+*.tmp
