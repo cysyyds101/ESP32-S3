@@ -1,0 +1,89 @@
+menu "Week1 IoT"
+
+    config W1_WIFI_SSID
+        string "Wi-Fi SSID"
+        default ""
+
+    config W1_WIFI_PASSWORD
+        string "Wi-Fi password"
+        default ""
+
+    config W1_I2C_SDA_GPIO
+        int "IMU SDA GPIO (MPU6050)"
+        range 0 48
+        default 38
+
+    config W1_I2C_SCL_GPIO
+        int "IMU SCL GPIO (MPU6050)"
+        range 0 48
+        default 39
+
+    config W1_IMU_AUTOSCAN
+        bool "Probe extra I2C pin pairs for MPU6050"
+        default n
+
+    config W1_INGEST_URL
+        string "Ingest URL (POST /api/ingest)"
+        default "http://127.0.0.1:3000/api/ingest"
+        help
+            远程采集服务、摄像头帧上传、Week3 求助触发都从这一个 URL 推导。
+            Week3 固件默认指向 10.1.41.11:3001（电脑服务端）。
+
+    config W1_SAMPLE_MS
+        int "Sample period (ms)"
+        range 100 60000
+        default 1000
+
+    config W2_CMD_POLL_MS
+        int "Week2 command poll period (ms)"
+        range 200 5000
+        default 400
+
+    config W1_CAM_ENABLE
+        bool "Enable camera (ESP32-S3-EYE on-board OV2640)"
+        default y
+
+    if W1_CAM_ENABLE
+
+        choice W1_CAM_SIZE
+            prompt "Camera resolution"
+            default W1_CAM_SIZE_QVGA
+            config W1_CAM_SIZE_QQVGA
+                bool "160x120 (QQVGA)"
+            config W1_CAM_SIZE_QVGA
+                bool "320x240 (QVGA)"
+            config W1_CAM_SIZE_VGA
+                bool "640x480 (VGA)"
+        endchoice
+
+        config W1_CAM_JPEG_QUALITY
+            int "JPEG quality (0-63, lower = better)"
+            range 6 40
+            default 16
+
+        config W1_CAM_INTERVAL_MS
+            int "Frame upload period (ms)"
+            range 100 600000
+            default 200
+
+    endif
+
+endmenu
+
+menu "Week3 Help Button"
+
+    config W3_HELP_BUTTON_GPIO
+        int "Help button GPIO"
+        range 0 48
+        default 0
+        help
+            ESP32-S3-EYE 自带 BOOT 键 = GPIO0，按下为低电平。
+            改这个值来适配外接按键。
+
+    config W3_HELP_BUTTON_PULLUP
+        bool "Enable internal pull-up on help button GPIO"
+        default y
+        help
+            GPIO0 板载已接 BOOT 键，一般默认打开即可。外接按键接地时也要开上拉。
+
+endmenu

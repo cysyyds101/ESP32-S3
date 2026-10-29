@@ -1,11 +1,12 @@
 idf_component_register(
     SRCS "app_main.c"
-         "imu_mpu6050.c"
+         "qma7981.c"
          "chip_temp.c"
          "camera_eye.c"
          "wifi_sta.c"
          "ntp_time.c"
          "uploader.c"
+         "cmd_channel.c"
     INCLUDE_DIRS "."
     # ESP-IDF v6 splits the old monolithic "driver" component into per-peripheral
     # components, so REQUIRES driver alone no longer exposes driver/gpio.h or

@@ -11,48 +11,31 @@
 #include "esp_timer.h"
 #include "wifi_sta.h"
 #include "ntp_time.h"
-#include "imu_mpu6050.h"
+#include "qma7981.h"
 #include "chip_temp.h"
 #include "camera_eye.h"
 #include "uploader.h"
+#include "cmd_channel.h"
 
 static const char *TAG = "WEEK1";
 
 static char s_json[640];
-static uint8_t s_who_am_i = 0;
-static int s_use_imu = 0;
-static int s_i2c_sda = CONFIG_W1_I2C_SDA_GPIO;
-static int s_i2c_scl = CONFIG_W1_I2C_SCL_GPIO;
-
-// 默认只探测 menuconfig 里配的那一对引脚（EYE 板载没有 IMU，
-// 而且 41/42 是 I2S、47/48 是 LCD、40/38/39 是 SD 卡，乱探会干扰摄像头/外设）。
-// 需要"换着引脚试"时打开 W1_IMU_AUTOSCAN。
-static const int s_pin_pairs[][2] = {
-    {CONFIG_W1_I2C_SDA_GPIO, CONFIG_W1_I2C_SCL_GPIO},
-#if CONFIG_W1_IMU_AUTOSCAN
-    {41, 42},
-    {47, 48},
-    {1, 2},
-    {14, 21},
-    {36, 37},
-    {33, 34},
-    {40, 39},
-#endif
-};
+static uint8_t s_chip_id = 0;   // QMA7981 芯片 ID（自检值，上报用于对账）
+static int s_use_imu = 0;       // 1 = 板载 QMA7981 可用，上报真实三轴
 
 static void fill_net_diag(char *buf, size_t n)
 {
     esp_netif_ip_info_t ip = wifi_sta_ip();
-    int who = s_use_imu ? s_who_am_i : -1;
+    int who = s_use_imu ? (int)s_chip_id : -1;
     snprintf(buf, n,
              "\"wifi_ssid\":\"%s\",\"ip\":\"" IPSTR "\",\"rssi\":%d,\"free_heap\":%u,"
              "\"who_am_i\":%d,\"i2c_sda\":%d,\"i2c_scl\":%d",
              wifi_sta_get_ssid(), IP2STR(&ip.ip), wifi_sta_get_rssi(),
              (unsigned)esp_get_free_heap_size(),
-             who, s_i2c_sda, s_i2c_scl);
+             who, QMA7981_I2C_SDA_GPIO, QMA7981_I2C_SCL_GPIO);
 }
 
-static void post_imu(const imu_sample_t *s)
+static void post_imu(const qma7981_sample_t *s)
 {
     int64_t ts = ntp_time_now_ms();
     if (ts <= 0) {
@@ -61,13 +44,14 @@ static void post_imu(const imu_sample_t *s)
     }
     char diag[220];
     fill_net_diag(diag, sizeof diag);
+    // 板载 QMA7981 只有加速度（无陀螺仪），gx/gy/gz 如实写 null，不编造。
     int n = snprintf(s_json, sizeof s_json,
-        "{\"device_id\":\"%s\",\"ts_ms\":%lld,\"sensor\":\"mpu6050\","
+        "{\"device_id\":\"%s\",\"ts_ms\":%lld,\"sensor\":\"qma7981\","
         "\"ax\":%.3f,\"ay\":%.3f,\"az\":%.3f,"
-        "\"gx\":%.3f,\"gy\":%.3f,\"gz\":%.3f,"
-        "\"temp_c\":%.2f,%s}",
+        "\"gx\":null,\"gy\":null,\"gz\":null,"
+        "\"temp_c\":null,%s}",
         wifi_sta_get_device_id(), (long long)ts,
-        s->ax, s->ay, s->az, s->gx, s->gy, s->gz, s->temp_c, diag);
+        s->ax, s->ay, s->az, diag);
     ESP_LOGI(TAG, "SAMPLE %s", s_json);
     uploader_post(CONFIG_W1_INGEST_URL, s_json, n);
 }
@@ -93,37 +77,8 @@ static void post_chip_temp(float temp_c)
 
 static void sample_task(void *arg)
 {
-    imu_mpu6050_t imu;
-    esp_err_t err = ESP_FAIL;
-    size_t npairs = sizeof(s_pin_pairs) / sizeof(s_pin_pairs[0]);
-    for (size_t i = 0; i < npairs; i++) {
-        int sda = s_pin_pairs[i][0];
-        int scl = s_pin_pairs[i][1];
-        if (sda < 0 || scl < 0 || sda == scl) continue;
-        ESP_LOGI(TAG, "try I2C SDA=%d SCL=%d", sda, scl);
-        err = imu_mpu6050_init(&imu, 0, (gpio_num_t)sda, (gpio_num_t)scl);
-        if (err == ESP_OK) {
-            s_i2c_sda = sda;
-            s_i2c_scl = scl;
-            s_use_imu = 1;
-            s_who_am_i = imu.who_am_i;
-            ESP_LOGI(TAG, "IMU ready on SDA=%d SCL=%d WHO_AM_I=0x%02X", sda, scl, s_who_am_i);
-            break;
-        }
-        vTaskDelay(pdMS_TO_TICKS(50));
-    }
-
-    if (!s_use_imu) {
-        ESP_LOGW(TAG, "IMU not found on SDA=%d SCL=%d -- falling back to chip temperature",
-                 CONFIG_W1_I2C_SDA_GPIO, CONFIG_W1_I2C_SCL_GPIO);
-        ESP_LOGW(TAG, "ESP32-S3-EYE has no on-board IMU; wire an MPU6050 to use ax/ay/az.");
-        if (chip_temp_init() != ESP_OK) {
-            ESP_LOGE(TAG, "NO sensor available; page will stay 未更新");
-            while (1) vTaskDelay(pdMS_TO_TICKS(5000));
-        }
-    }
-
-    imu_sample_t s = {0};
+    // 传感器已在 app_main 里初始化好（QMA7981 必须先于摄像头建好 I2C_NUM_0）。
+    qma7981_sample_t s = {0};
     int read_fail = 0;
     while (1) {
         // 和 camera_task 一样：周期按"整轮"算，采集 + 上传之后只补剩下的时间。
@@ -131,12 +86,22 @@ static void sample_task(void *arg)
         // （实测 1000ms 配置跑出 ~1100ms）。
         int64_t t_round = esp_timer_get_time();
 
+        // Week2：暂停周期上报时仍跑采样循环（保证命令通道之外任务活着），
+        // 但跳过 uploader_post，避免库里的旧值/周期值干扰「采集一次」对照。
+        if (cmd_periodic_paused()) {
+            int used_ms = (int)((esp_timer_get_time() - t_round) / 1000);
+            int wait_ms = CONFIG_W1_SAMPLE_MS - used_ms;
+            if (wait_ms < 0) wait_ms = 0;
+            vTaskDelay(pdMS_TO_TICKS(wait_ms));
+            continue;
+        }
+
         if (s_use_imu) {
-            if (imu_mpu6050_read(&imu, &s) == ESP_OK) {
+            if (qma7981_read(&s) == ESP_OK) {
                 read_fail = 0;
                 post_imu(&s);
             } else if (++read_fail % 10 == 1) {
-                ESP_LOGW(TAG, "imu read failed (%d times)", read_fail);
+                ESP_LOGW(TAG, "qma7981 read failed (%d times)", read_fail);
             }
         } else {
             float t = 0;
@@ -190,6 +155,10 @@ static void camera_task(void *arg)
         // 网页算不出新鲜度（会显示成"未更新 · 1789096...s"），
         // 而且它当缓存串用（?t=-1）永远不变，浏览器不会重新拉图。
         // JSON 那条路本来就有这个守卫，摄像头这条之前漏了。
+        if (cmd_periodic_paused()) {
+            vTaskDelay(pdMS_TO_TICKS(CONFIG_W1_CAM_INTERVAL_MS));
+            continue;
+        }
         if (ntp_time_now_ms() <= 0) {
             if (!warned_ntp) {
                 ESP_LOGW(TAG, "NTP not synced yet, holding off frame upload");
@@ -255,6 +224,28 @@ void app_main(void)
 
     // 上传互斥锁要在起任务之前建好（采样和摄像头两个任务共用 Wi-Fi）
     uploader_init();
+
+    // ★ 传感器先就绪：板载 QMA7981 在 I2C_NUM_0（GPIO4/5）上建好总线，
+    //   摄像头 SCCB 随后以「复用端口 0」的方式挂到同一条总线上。
+    //   顺序不能反 —— 先 qma7981_init()，再 camera_eye_init()（在 camera_task 里）。
+    esp_err_t ierr = qma7981_init(&s_chip_id);
+    if (ierr == ESP_OK) {
+        s_use_imu = 1;
+        ESP_LOGI(TAG, "QMA7981 ready: chip_id=0x%02X SDA=%d SCL=%d",
+                 s_chip_id, QMA7981_I2C_SDA_GPIO, QMA7981_I2C_SCL_GPIO);
+    } else {
+        ESP_LOGW(TAG, "QMA7981 init failed (%s) -> 回退片内温度", esp_err_to_name(ierr));
+    }
+
+    // 片内温度：QMA7981 失败时的兜底读数，也是 Week2「采集一次」用的新鲜观测源。
+    if (chip_temp_init() == ESP_OK) {
+        cmd_bind_temp_reader(chip_temp_read);
+    } else if (!s_use_imu) {
+        ESP_LOGE(TAG, "无任何可用传感器；页面会停在「未更新」");
+    }
+
+    // Week2 指令通道：独立 poll /api/cmd/pull，与周期上报解耦。
+    cmd_task_start();
 
     xTaskCreate(sample_task, "sample", 4096, NULL, 5, NULL);
 

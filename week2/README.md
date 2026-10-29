@@ -112,6 +112,18 @@ week2/
 
 课程讲解与浏览器内演示入口：`D:\ESP32\index.html`。
 
+## 真板当堂验证（2026-09-21 · ESP32-S3-EYE @ COM4 · 709C）
+
+| 步骤 | 证据 |
+|---|---|
+| 烧录 week2 指令通道固件 | `week1_iot` 合入 `cmd_channel.c`，`W1_INGEST_URL=:3001` |
+| 板端 poll | 串口 `CMD: poll http://10.1.41.11:3001/api/cmd/pull?device=709C` |
+| 采集一次 | `req_mumheum9_bd9cd7` → **completed**，`observation_id=93271`，`temp_c=45.6`，`request_id` 对齐 |
+| 串口证据链 | `GET pull body=...request_id=...` → `PULL` → `COLLECT {...,"request_id":"...","sample_seq":1}` → `POST 200` |
+| 暂停周期上报 | `POST /api/pause` + `pause_periodic:true` 后再 collect 仍 **completed**（命令通道未断） |
+| 刷新不造 request | `/api/latest` `mode=stored`，requests 计数 4→4 |
+| 关机/离线超时 | `device=OFFLINE` → **timeout**，无 `observation_id`，旧值不冒充完成 |
+
 ## 提交与迁移
 
 1. 远程采集功能（服务端 + Web + 模拟器/固件）

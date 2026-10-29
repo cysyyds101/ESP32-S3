@@ -6,33 +6,24 @@ const http = require('http');
 const PORT = +(process.env.TEST_PORT || 3101);
 const BASE = `http://127.0.0.1:${PORT}`;
 
-// 使用独立测试库
+// 使用独立测试库：靠 server.js 的 WEEK2_DB 环境变量隔离，**绝不触碰真实库 data.sqlite**。
+// 旧实现是把真实库 rename 成 data.sqlite.bak-test、跑完再 rename 回来：
+// 进程被 Ctrl-C / 超时杀掉，或还原时文件被运行中的服务端占用（Windows 会失败），
+// 真实数据就会被测试库顶替；而 .bak-test 是固定名，第二次跑测试会把真实库覆盖掉。
 const serverDir = path.join(__dirname, '..');
 const testData = path.join(serverDir, 'data.test.sqlite');
-for (const f of [testData, testData + '-journal', testData + '-wal', testData + '-shm']) {
+const testDataFiles = [testData, testData + '-journal', testData + '-wal', testData + '-shm'];
+for (const f of testDataFiles) {
   try { fs.unlinkSync(f); } catch (_) {}
 }
 
 process.env.PORT = String(PORT);
+process.env.WEEK2_DB = testData;
 process.env.PULL_TIMEOUT_MS = '1500';
 process.env.RESULT_TIMEOUT_MS = '2000';
 process.env.CLOCK_SKEW_MS = '5000';
 
-// 重写 DATA 路径：在 require server 前把 server.js 里的 data.sqlite 换掉不可行，
-// 所以测试前复制逻辑：直接改 cwd 相对文件名——server.js 使用 __dirname/data.sqlite。
-// 为隔离，测试期移动真实库文件。
-const liveData = path.join(serverDir, 'data.sqlite');
-const backup = path.join(serverDir, 'data.sqlite.bak-test');
-let backed = false;
-if (fs.existsSync(liveData)) {
-  fs.renameSync(liveData, backup);
-  backed = true;
-}
-for (const f of [liveData, liveData + '-journal', liveData + '-wal', liveData + '-shm']) {
-  try { fs.unlinkSync(f); } catch (_) {}
-}
-
-const { app } = require('../server.js');
+const { app, db } = require('../server.js');
 const server = app.listen(PORT);
 
 function req(method, urlPath, body) {
@@ -192,19 +183,20 @@ async function main() {
   console.log('');
   console.log(`Result: ${passed} passed, ${failed} failed`);
   server.close();
-  // restore db（并发测试进程可能仍占用文件，忽略清理失败）
-  try { fs.unlinkSync(path.join(serverDir, 'data.sqlite')); } catch (_) {}
-  if (backed && fs.existsSync(backup)) {
-    try { fs.renameSync(backup, liveData); } catch (e2) { console.log('db restore skip:', e2.message); }
+  // 只清理测试库；真实库 data.sqlite 全程没被碰过。
+  // 必须先关掉 sqlite 连接，否则 Windows 下文件被占用，unlink 会静默失败留下垃圾文件。
+  try { db.close(); } catch (_) {}
+  for (const f of testDataFiles) {
+    try { fs.unlinkSync(f); } catch (_) {}
   }
   process.exit(failed ? 1 : 0);
 }
 
 main().catch(e => {
   console.error(e);
-  try { fs.unlinkSync(path.join(serverDir, 'data.sqlite')); } catch (_) {}
-  if (backed && fs.existsSync(backup)) {
-    try { fs.renameSync(backup, liveData); } catch (_) {}
+  try { db.close(); } catch (_) {}
+  for (const f of testDataFiles) {
+    try { fs.unlinkSync(f); } catch (_) {}
   }
   try { server.close(); } catch (_) {}
   process.exit(1);

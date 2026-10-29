@@ -8,34 +8,13 @@ menu "Week1 IoT"
         string "Wi-Fi password"
         default ""
 
-    config W1_I2C_SDA_GPIO
-        int "IMU SDA GPIO (MPU6050)"
-        range 0 48
-        default 38
-        help
-            SDA line for the I2C bus on the ESP32-S3 board. ESP32-S3-DevKitC uses 8,
-            ESP32-S3 USB Dongle/EYE often uses 38/39. Pick the GPIO wired to the MPU6050 SDA.
-            注意：ESP32-S3-EYE 板载没有 IMU（esp-bsp 里 BSP_CAPS_IMU=0），
-            要用加速度就外接 MPU6050，接好后再把下面的 Autoscan 打开。
-
-    config W1_I2C_SCL_GPIO
-        int "IMU SCL GPIO (MPU6050)"
-        range 0 48
-        default 39
-        help
-            SCL line for the I2C bus on the ESP32-S3 board. Pair with the SDA selection above.
-
-    config W1_IMU_AUTOSCAN
-        bool "Probe extra I2C pin pairs for MPU6050"
-        default n
-        help
-            打开后会依次尝试 38/39、41/42、47/48 等多组引脚。
-            注意 41/42 是 EYE 的 I2S、47/48 是 LCD、40/38/39 是 SD 卡，
-            和摄像头同时用时建议保持关闭，只用上面配置的那一对引脚。
+    # 板载加速度计 QMA7981 的 I2C 引脚固定为 SDA=GPIO4 / SCL=GPIO5
+    # （与板载 OV2640 的 SCCB 复用同一对线，共用 I2C_NUM_0），
+    # 已在 qma7981.h 里写死，不再提供配置项 —— 换了反而接不上板载传感器。
 
     config W1_INGEST_URL
         string "Ingest URL (POST /api/ingest)"
-        default "http://127.0.0.1:3000/api/ingest"
+        default "http://127.0.0.1:3001/api/ingest"
         help
             摄像头帧的上传地址会从这个 URL 推导（把 /api/ingest 换成 /api/frame），
             所以只需要配这一个地址。
@@ -44,6 +23,14 @@ menu "Week1 IoT"
         int "Sample period (ms)"
         range 100 60000
         default 1000
+
+    config W2_CMD_POLL_MS
+        int "Week2 command poll period (ms)"
+        range 200 5000
+        default 400
+        help
+            板端 command_task 轮询 /api/cmd/pull 的周期。与周期上报解耦；
+            暂停周期上报时命令通道仍保持。
 
     config W1_CAM_ENABLE
         bool "Enable camera (ESP32-S3-EYE on-board OV2640)"
@@ -68,12 +55,14 @@ menu "Week1 IoT"
         config W1_CAM_JPEG_QUALITY
             int "JPEG quality (0-63, lower = better)"
             range 6 40
-            default 12
+            default 16
 
         config W1_CAM_INTERVAL_MS
             int "Frame upload period (ms)"
-            range 500 600000
-            default 5000
+            range 100 600000
+            default 200
+            help
+                准实时默认 200ms（约 5 FPS）。范围允许到 100ms。
             help
                 拍一帧就立刻 POST 一帧。5000ms 对展示够用，也不会把 Wi-Fi 占满。
 

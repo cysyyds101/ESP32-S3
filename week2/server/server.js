@@ -32,7 +32,12 @@ const app = express();
 app.use(express.json({ limit: '64kb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
-const DATA = path.join(__dirname, 'data.sqlite');
+// 数据库路径可配置。真实数据用默认的 data.sqlite；
+// 若要跑模拟板做演示，务必用 WEEK2_DB 指向一个沙箱库，别污染真实数据：
+//   WEEK2_DB=./sim.sqlite node server.js
+const DATA = process.env.WEEK2_DB
+  ? path.resolve(process.env.WEEK2_DB)
+  : path.join(__dirname, 'data.sqlite');
 const FRAME_DIR = path.join(__dirname, 'frames');
 fs.mkdirSync(FRAME_DIR, { recursive: true });
 
@@ -411,6 +416,29 @@ app.get('/api/latest', (req, res) => {
   });
 });
 
+// 三轴实时曲线用：取某设备最近 N 条「含三轴数据」的读数。
+// 只挑有三轴的行 —— 片内温度等无三轴的记录不进曲线，避免曲线上出现空点。
+// 返回按时间正序（旧→新），前端可直接顺序画线。
+app.get('/api/readings/history', (req, res) => {
+  const dev = safeDev(req.query.device);
+  const limit = Math.min(600, Math.max(1, +(req.query.limit || 180)));
+  const where = ['(ax IS NOT NULL OR ay IS NOT NULL OR az IS NOT NULL)'];
+  const args = [];
+  if (dev) { where.push('device_id=?'); args.push(dev); }
+  args.push(limit);
+  db.all(
+    `SELECT id,device_id,ts_ms,received_ms,ax,ay,az,gx,gy,gz,temp_c,sensor,who_am_i
+       FROM readings WHERE ${where.join(' AND ')}
+       ORDER BY ts_ms DESC, id DESC LIMIT ?`,
+    args,
+    (e, rows) => {
+      if (e) return res.json({ ok: false, data: [], error: e.message });
+      const data = (rows || []).reverse();
+      res.json({ ok: true, data, count: data.length });
+    }
+  );
+});
+
 app.get('/api/requests', (req, res) => {
   const dev = safeDev(req.query.device);
   const sql = dev
@@ -771,6 +799,7 @@ if (require.main === module) {
     console.log('');
     console.log('  Week2/3 · Remote Collect + Button Help server');
     console.log('  ----------------------------------------------------------');
+    console.log(`  DB        : ${DATA}${process.env.WEEK2_DB ? '  [沙箱库 · 非真实数据]' : '  [真实数据]'}`);
     console.log(`  Local     : http://127.0.0.1:${PORT}/`);
     ips.forEach(ip => console.log(`  LAN       : http://${ip}:${PORT}/`));
     console.log('');

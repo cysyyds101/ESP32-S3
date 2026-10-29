@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "sim": "node simulate-board.js",
-    "test": "node test/remote-collect.test.js"
+    "test": "node test/remote-collect.test.js && node test/button-feedback-loop.test.js && node test/imu-history.test.js"
   },
   "dependencies": {
     "express": "^4.19.2",

@@ -13,19 +13,18 @@ process.env.HELP_EXPIRE_MS = '800';
 process.env.PULL_TIMEOUT_MS = '8000';
 process.env.RESULT_TIMEOUT_MS = '8000';
 
+// 使用独立测试库：靠 server.js 的 WEEK2_DB 环境变量隔离，**绝不触碰真实库 data.sqlite**。
+// 旧实现把真实库 rename 成 data.sqlite.bak-test、跑完再 rename 回来，
+// 进程被杀或还原时文件被占用就会让测试库顶替真实库。
 const serverDir = path.join(__dirname, '..');
-const liveData = path.join(serverDir, 'data.sqlite');
-const backup = path.join(serverDir, 'data.sqlite.bak-test');
-let backed = false;
-if (fs.existsSync(liveData)) {
-  fs.renameSync(liveData, backup);
-  backed = true;
-}
-for (const f of [liveData, liveData + '-journal', liveData + '-wal', liveData + '-shm']) {
+const testData = path.join(serverDir, 'data.test-button.sqlite');
+const testDataFiles = [testData, testData + '-journal', testData + '-wal', testData + '-shm'];
+for (const f of testDataFiles) {
   try { fs.unlinkSync(f); } catch (_) {}
 }
+process.env.WEEK2_DB = testData;
 
-const { app } = require('../server.js');
+const { app, db } = require('../server.js');
 const server = app.listen(PORT);
 
 function req(method, urlPath, body) {
@@ -58,9 +57,11 @@ function check(name, cond, detail) {
 
 async function cleanup() {
   try { server.close(); } catch (_) {}
-  try { fs.unlinkSync(path.join(serverDir, 'data.sqlite')); } catch (_) {}
-  if (backed && fs.existsSync(backup)) {
-    try { fs.renameSync(backup, liveData); } catch (e) { console.log('db restore skip:', e.message); }
+  // 只清理测试库；真实库 data.sqlite 全程没被碰过。
+  // 先关 sqlite 连接，否则 Windows 下文件被占用，unlink 会静默失败留下垃圾文件。
+  try { db.close(); } catch (_) {}
+  for (const f of testDataFiles) {
+    try { fs.unlinkSync(f); } catch (_) {}
   }
 }
 

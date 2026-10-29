@@ -1,0 +1,49 @@
+# ESP-IDF defaults for Week3 firmware (ESP32-S3, 三周合一)
+#
+# 三周合一：
+#   - Week1 周期采集 + 摄像头（ESP32-S3-EYE 板载 OV2640）
+#   - Week2 指令通道（cmd_channel collect_once / poll）
+#   - Week3 按键求助（BOOT 键 GPIO0 -> POST /api/help/trigger）
+
+# ---- Wi-Fi（板子与电脑同网段） ----
+# 当前电脑 IP 10.1.41.11；如果你的电脑换了 IP，请改这里或在 idf.py menuconfig 里改。
+CONFIG_W1_WIFI_SSID="431"
+CONFIG_W1_WIFI_PASSWORD="88888888"
+
+# ---- MPU6050 I2C（ESP32-S3-EYE 板载没有，不接就回退芯片温度） ----
+CONFIG_W1_I2C_SDA_GPIO=38
+CONFIG_W1_I2C_SCL_GPIO=39
+CONFIG_W1_IMU_AUTOSCAN=n
+
+# ---- 摄像头 ----
+CONFIG_W1_CAM_ENABLE=y
+CONFIG_W1_CAM_SIZE_QQVGA=y
+CONFIG_W1_CAM_JPEG_QUALITY=16
+CONFIG_W1_CAM_INTERVAL_MS=200
+
+# ---- 服务端指向（三周共用一个 URL root） ----
+# Week3 /api/help/trigger、Week2 /api/cmd/pull、/api/ingest、/api/frame 都由这个 URL 推导。
+CONFIG_W1_INGEST_URL="http://10.1.41.11:3001/api/ingest"
+CONFIG_W2_CMD_POLL_MS=400
+
+# ---- Week3 按键 ----
+# ESP32-S3-EYE 板载 BOOT 键 = GPIO0，按下为低电平。
+CONFIG_W3_HELP_BUTTON_GPIO=0
+CONFIG_W3_HELP_BUTTON_PULLUP=y
+
+# ---- 采样周期 ----
+CONFIG_W1_SAMPLE_MS=1000
+
+# ---- SNTP ----
+CONFIG_LWIP_SNTP_MAX_SERVERS=2
+CONFIG_LWIP_DHCP_GET_NTP_SRV=y
+
+# ---- 基础配置 ----
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+CONFIG_FREERTOS_HZ=100
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ=240
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y

@@ -4,6 +4,9 @@
 #include "esp_err.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+// I2C_NUM_0：让摄像头 SCCB 复用 qma7981 建好的那条 I2C 总线。
+// （I2C_NUM_0 由 driver/i2c_master.h 间接引入；driver/i2c_types.h 里没有。）
+#include "driver/i2c_master.h"
 
 static const char *TAG = "CAM";
 
@@ -53,8 +56,14 @@ esp_err_t camera_eye_init(void)
         .pin_pwdn       = CAM_PIN_PWDN,
         .pin_reset      = CAM_PIN_RESET,
         .pin_xclk       = CAM_PIN_XCLK,
-        .pin_sccb_sda   = CAM_PIN_SIOD,
-        .pin_sccb_scl   = CAM_PIN_SIOC,
+        // ★ SCCB 与板载 QMA7981 加速度计共用 GPIO4/5。这里**必须写 -1**，
+        //   否则 esp_camera_init 会走 SCCB_Init 自己新建一条 I2C 总线，
+        //   两个 I2C 控制器抢同一对物理线 → 加速度计读数失败。
+        //   写 -1 并指定 sccb_i2c_port=I2C_NUM_0，摄像头就复用 qma7981_init()
+        //   已经建好的那条共享总线（0x12 加速度计与 0x30 摄像头共存，分时复用）。
+        //   前提：qma7981_init() 必须在 camera_eye_init() 之前调用。
+        .pin_sccb_sda   = -1,
+        .pin_sccb_scl   = -1,
         .pin_d7         = CAM_PIN_D7,
         .pin_d6         = CAM_PIN_D6,
         .pin_d5         = CAM_PIN_D5,
@@ -83,7 +92,7 @@ esp_err_t camera_eye_init(void)
         // 少一个 PSRAM 初始化失败的坑（本工程没开 CONFIG_SPIRAM）。
         .fb_location    = CAMERA_FB_IN_DRAM,
         .grab_mode      = CAMERA_GRAB_WHEN_EMPTY,
-        .sccb_i2c_port  = 1,   // 显式用 I2C1，避开 MPU6050 占的 I2C0
+        .sccb_i2c_port  = I2C_NUM_0,   // 复用 QMA7981 建的共享总线（见上方说明）
     };
 
     esp_err_t err = esp_camera_init(&cfg);

@@ -23,14 +23,18 @@ CONFIG_W1_IMU_AUTOSCAN=n
 #   XCLK=15 PCLK=13 VSYNC=6 HREF=7 D0..D7=11,9,8,10,12,18,17,16  SCCB SDA=4 SCL=5
 # SCCB 走 I2C1，和 MPU6050 的 I2C0 不冲突。
 CONFIG_W1_CAM_ENABLE=y
-CONFIG_W1_CAM_SIZE_QVGA=y
-CONFIG_W1_CAM_JPEG_QUALITY=12
-CONFIG_W1_CAM_INTERVAL_MS=5000
+# 准实时优先：QQVGA + 质量 16 + 200ms（约 5 FPS）
+CONFIG_W1_CAM_SIZE_QQVGA=y
+CONFIG_W1_CAM_JPEG_QUALITY=16
+# 准实时画面：约 2 FPS（500ms 一帧）。要更流畅可改 300，带宽/丢帧会上升。
+CONFIG_W1_CAM_INTERVAL_MS=200
 
 # ---- 上传地址：你的电脑当服务器 ----
 # 注意：不能写 127.0.0.1（那是板子自己）。必须是电脑的局域网 IP。
 # 当前填的是 10.1.41.11；如果你的电脑 IP 变了，改成新值或 idf.py menuconfig 改。
-CONFIG_W1_INGEST_URL="http://10.1.41.11:3000/api/ingest"
+# Week2：指向远程采集服务（request_id 证据链在 3001）。周 1 仪表仍在 3000。
+CONFIG_W1_INGEST_URL="http://10.1.41.11:3001/api/ingest"
+CONFIG_W2_CMD_POLL_MS=400
 
 # ---- 采样周期 ----
 CONFIG_W1_SAMPLE_MS=1000

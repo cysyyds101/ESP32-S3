@@ -7,6 +7,7 @@ static temperature_sensor_handle_t s_tsens = NULL;
 
 esp_err_t chip_temp_init(void)
 {
+    if (s_tsens) return ESP_OK;
     // Wide range so install succeeds across lab temperatures on ESP32-S3.
     temperature_sensor_config_t cfg = TEMPERATURE_SENSOR_CONFIG_DEFAULT(-10, 80);
     esp_err_t err = temperature_sensor_install(&cfg, &s_tsens);

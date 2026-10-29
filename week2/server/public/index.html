@@ -1,3 +1,4 @@
+<!-- AI生成 -->
 <!doctype html>
 <html lang="zh-CN">
 <head>
@@ -7,18 +8,97 @@
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+<p data-aigc-mark="1" style="margin:0 0 8px;font-size:10px;line-height:1.3;color:#6b6560;font-weight:400;">AI生成</p>
+
 <div class="wrap">
   <header class="top">
     <div>
-      <h1>Week2 · 远程采集</h1>
-      <div class="sub">点击「采集一次最新数据」时，怎样证明开发板做了<strong>新采集</strong>，而不是页面重新显示了库里的旧值？</div>
+      <h1>ESP32 · 远程采集与求助闭环</h1>
+      <div class="sub">
+        第 2 周：证明开发板做了<strong>新采集</strong>，而不是页面重显示库里的旧值 ·
+        第 3 周：按键触发后，<strong>佩戴者</strong>与<strong>查看者</strong>各自拿到什么反馈。
+      </div>
     </div>
     <div class="meta-col">
-      <div>设备 <b id="deviceLabel">—</b></div>
+      <div class="hdr-status">
+        <span id="hdrConn" class="pill">检测中…</span>
+        <span>设备 <b id="deviceLabel">—</b></span>
+      </div>
       <div>服务 <span id="linkPill" class="pill">检测中…</span></div>
       <div class="hint">打开：<code>?device=709C</code></div>
     </div>
   </header>
+
+  <nav class="tabs" id="tabs" role="tablist">
+    <button type="button" class="tab" data-panel="monitor">实时监控</button>
+    <button type="button" class="tab" data-panel="collect">远程采集</button>
+    <button type="button" class="tab" data-panel="camera">摄像头</button>
+    <button type="button" class="tab" data-panel="help">教学求助</button>
+    <button type="button" class="tab" data-panel="records">记录与验证</button>
+  </nav>
+
+
+  <!-- ══════ 标签页 1 · 实时监控 ══════ -->
+  <div class="tab-panel" id="panel-monitor" data-panel="monitor" role="tabpanel">
+  <section class="conn-bar">
+    <div class="conn-left">
+      <div class="lbl">板端在线状态</div>
+      <div class="conn-state">
+        <span id="connPill" class="pill warn">…</span>
+        <span id="connDetail" class="meta">检测中</span>
+      </div>
+      <div class="conn-state" style="margin-top:6px">
+        <span id="periodPill" class="pill">周期上报 —</span>
+        <span class="meta">这只是「周期上报开关」，不代表板子在不在线</span>
+      </div>
+    </div>
+    <div class="btn-row">
+      <button type="button" id="btnConnect" class="btn primary">开启周期上报</button>
+      <button type="button" id="btnDisconnect" class="btn danger">暂停周期上报</button>
+    </div>
+    <div class="meta conn-hint">
+      <b>「板端在线」是按数据新鲜度实测的</b>：最近一次真实入库（传感数据 / 摄像头帧）在
+      12 秒内才算在线；板子拔掉 / 断电后会自动显示「板端离线 · 无新数据」。
+      下面的按钮只切换周期上报开关，<b>不会</b>让离线的板子变回在线。
+    </div>
+  </section>
+
+  <section class="imu" id="imu">
+    <h2>三轴加速度 · 实时曲线与板态</h2>
+    <p class="sub">数据源：板载 <b>QMA7981</b> 三轴加速度计（I2C 0x12 · ±8g · 1024 LSB/g）。
+      曲线全部来自板端真实上报的 <code>ax/ay/az</code>；板子拔掉或没上报三轴时，这里明确显示「未上报」，不画任何假数据。</p>
+
+    <div class="imu-grid">
+      <div class="card imu-axis ax"><div class="lbl">X 轴 ax</div><div class="val" id="imuAx">—</div><div class="meta">单位 g</div></div>
+      <div class="card imu-axis ay"><div class="lbl">Y 轴 ay</div><div class="val" id="imuAy">—</div><div class="meta">单位 g</div></div>
+      <div class="card imu-axis az"><div class="lbl">Z 轴 az</div><div class="val" id="imuAz">—</div><div class="meta">单位 g</div></div>
+      <div class="card imu-state-card">
+        <div class="lbl">板态判定</div>
+        <div class="val"><span id="imuState" class="pill">—</span></div>
+        <div class="meta" id="imuStateMeta">等待三轴数据…</div>
+      </div>
+    </div>
+
+    <div class="imu-chart-wrap">
+      <div class="imu-chart-head">
+        <span class="meta" id="imuMeta">等待三轴数据…</span>
+        <div class="btn-row">
+          <label class="check"><input type="checkbox" id="imuLive" checked> 实时刷新</label>
+          <button type="button" id="imuClear" class="btn ghost">清空曲线</button>
+        </div>
+      </div>
+      <div class="imu-canvas-box">
+        <canvas id="imuChart" height="260"></canvas>
+        <div class="empty" id="imuEmpty">尚无三轴数据。板端上报 <code>sensor=qma7981</code> 的 ax/ay/az 后，这里会出现实时曲线。</div>
+      </div>
+      <div class="legend">
+        <span class="lg lg-ax"></span><span class="lg-t">ax</span>
+        <span class="lg lg-ay"></span><span class="lg-t">ay</span>
+        <span class="lg lg-az"></span><span class="lg-t">az</span>
+        <span class="meta">板态按合量 |a|=√(ax²+ay²+az²) 与重力方向判定：静止时 |a|≈1.00 g；跌落时 |a| 骤降到 ≈0。</span>
+      </div>
+    </div>
+  </section>
 
   <section class="compare">
     <div class="card">
@@ -40,6 +120,10 @@
     </div>
   </section>
 
+  </div>
+
+  <!-- ══════ 标签页 2 · 远程采集 ══════ -->
+  <div class="tab-panel" id="panel-collect" data-panel="collect" role="tabpanel" hidden>
   <section class="evidence">
     <h2>本次采集证据链</h2>
     <div id="evidence" class="evidence-box">
@@ -67,8 +151,8 @@
     </div>
   </section>
 
-  <section>
-    <h2>首版状态图</h2>
+  <section id="states">
+    <h2>采集状态图（首版）</h2>
     <div class="diagram">
       <svg viewBox="0 0 680 220" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="远程采集状态图">
         <defs>
@@ -102,13 +186,167 @@
     </div>
   </section>
 
+  </div>
+
+  <!-- ══════ 标签页 3 · 摄像头 ══════ -->
+  <div class="tab-panel" id="panel-camera" data-panel="camera" role="tabpanel" hidden>
+  <section id="camera">
+    <h2>摄像头 · 准实时画面</h2>
+    <div class="cam-wrap">
+      <div class="cam-frame">
+        <img id="camImg" alt="摄像头画面" src="" />
+        <div class="empty" id="camEmpty">等待摄像头…</div>
+      </div>
+      <div class="cam-side">
+        <div class="card"><div class="lbl">画面</div><div id="camState" class="pill">—</div></div>
+        <div class="card"><div class="lbl">模式</div>
+          <div class="btn-row">
+            <button type="button" id="btnCamMjpeg" class="btn primary">MJPEG 流</button>
+            <button type="button" id="btnCamPoll" class="btn">快照轮询</button>
+          </div>
+        </div>
+        <div class="meta" id="camMeta">板端 camera_task → POST /api/frame → 浏览器 MJPEG</div>
+        <div class="meta">目标帧率：约 2 FPS（QVGA @ 500ms），属「准实时」推流</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═════════ Week3 · 求助闭环（按键触发与物理反馈）═════════ -->
+  </div>
+
+  <!-- ══════ 标签页 4 · 教学求助 ══════ -->
+  <div class="tab-panel" id="panel-help" data-panel="help" role="tabpanel" hidden>
+  <section id="help">
+    <h2>求助闭环（第 3 周 · 按键触发与物理反馈）</h2>
+    <p class="sub">本周问题：佩戴者按下按键，<b>自己</b>和<b>查看信息的人</b>分别应获得什么反馈？
+      强制规则：本地反馈必须先于任何网络请求点亮；没有服务端时间戳证据，不得显示「远端已接收」。</p>
+
+    <div class="compare">
+      <div class="card accent">
+        <div class="lbl">佩戴者端 · 按键 + 本地反馈</div>
+        <div class="btn-row" style="margin-top:8px">
+          <label class="field">设备 ID <input id="wDevice" type="search" value="709C" size="8"></label>
+          <label class="field">来源
+            <select id="wSource">
+              <option value="button">button</option>
+              <option value="touch">touch</option>
+              <option value="web_sim" selected>web_sim</option>
+            </select>
+          </label>
+          <span id="wNet" class="pill">在线</span>
+        </div>
+        <label class="check"><input type="checkbox" id="wOffline"> 离线模式（禁用一切 fetch，验证本地反馈与网络解耦）</label>
+
+        <div class="help-wrap">
+          <button id="helpBtn" class="help-btn" type="button">HELP</button>
+          <div class="meta" style="margin:0;text-align:center">按下求助（模拟按键 / 触摸）</div>
+        </div>
+
+        <div class="btn-row">
+          <button id="wCancel" class="btn danger" type="button" disabled>取消求助</button>
+          <button id="wReset" class="btn ghost" type="button">重置本地状态</button>
+          <button id="wBeep" class="btn ghost" type="button">试 beep</button>
+        </div>
+
+        <div class="screen">
+          <div class="st" id="wStLabel"><span class="led"></span>待机</div>
+          <div class="detail" id="wStDetail">等待按下 HELP 按钮</div>
+          <div class="ts" id="wStTs"></div>
+        </div>
+
+        <h3 class="h3">事件日志</h3>
+        <pre id="wLog" class="log">—</pre>
+      </div>
+
+      <div class="card">
+        <div class="lbl">查看者端 · 求助收件箱</div>
+        <div class="btn-row" style="margin-top:8px">
+          <label class="field">状态
+            <select id="hStatus">
+              <option value="">全部</option>
+              <option value="remote_received">待处理</option>
+              <option value="viewer_responded">已回应</option>
+              <option value="cancelled">已取消</option>
+              <option value="expired">已超时</option>
+            </select>
+          </label>
+          <button id="hRefresh" class="btn ghost" type="button">刷新</button>
+          <span id="hCounter" class="pill">—</span>
+          <span class="meta" style="margin:0">自动刷新 3s</span>
+        </div>
+        <div id="hList" class="help-list"><div class="empty">加载中…</div></div>
+        <div class="note">收件箱只展示服务端已有的证据链，不臆造状态。</div>
+      </div>
+    </div>
+  </section>
+
+  <section id="helpstates">
+    <h2>求助状态机 · 双通道反馈</h2>
+    <div class="diagram">
+      <svg viewBox="0 0 680 224" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="求助闭环状态图">
+        <defs>
+          <marker id="ar3" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+            <path d="M0,0 L6,3 L0,6" fill="none" stroke="#555" stroke-width="1"/>
+          </marker>
+        </defs>
+        <rect x="16" y="28" width="132" height="48" rx="8" fill="#fff6d8" stroke="#c9a227"/>
+        <text x="82" y="46" text-anchor="middle" dominant-baseline="central" font-size="12" fill="#7a5b00">local_confirmed</text>
+        <text x="82" y="63" text-anchor="middle" font-size="11" fill="#7a5b00">本地已确认</text>
+
+        <rect x="196" y="28" width="132" height="48" rx="8" fill="#e8f0fe" stroke="#5b7cfa"/>
+        <text x="262" y="46" text-anchor="middle" dominant-baseline="central" font-size="12" fill="#1a3a8a">remote_received</text>
+        <text x="262" y="63" text-anchor="middle" font-size="11" fill="#1a3a8a">远端已接收</text>
+
+        <rect x="376" y="28" width="148" height="48" rx="8" fill="#e6f6ed" stroke="#0f7b4c"/>
+        <text x="450" y="46" text-anchor="middle" dominant-baseline="central" font-size="12" fill="#0f7b4c">viewer_responded</text>
+        <text x="450" y="63" text-anchor="middle" font-size="11" fill="#0f7b4c">查看者已回应</text>
+
+        <rect x="196" y="140" width="132" height="44" rx="8" fill="#fdeceb" stroke="#b42318"/>
+        <text x="262" y="162" text-anchor="middle" dominant-baseline="central" font-size="12" fill="#b42318">cancelled 已取消</text>
+
+        <rect x="376" y="140" width="148" height="44" rx="8" fill="#f3f4f6" stroke="#6b7280"/>
+        <text x="450" y="162" text-anchor="middle" dominant-baseline="central" font-size="12" fill="#374151">expired 已超时</text>
+
+        <line x1="148" y1="52" x2="196" y2="52" stroke="#555" marker-end="url(#ar3)"/>
+        <text x="172" y="42" text-anchor="middle" font-size="10" fill="#666">trigger</text>
+        <line x1="328" y1="52" x2="376" y2="52" stroke="#555" marker-end="url(#ar3)"/>
+        <text x="352" y="42" text-anchor="middle" font-size="10" fill="#666">respond</text>
+        <line x1="262" y1="76" x2="262" y2="140" stroke="#b42318" marker-end="url(#ar3)"/>
+        <text x="300" y="112" text-anchor="middle" font-size="10" fill="#b42318">cancel</text>
+        <line x1="300" y1="76" x2="420" y2="140" stroke="#6b7280" marker-end="url(#ar3)"/>
+        <text x="392" y="112" text-anchor="middle" font-size="10" fill="#666">expire</text>
+
+        <text x="340" y="210" text-anchor="middle" font-size="11" fill="#333">本地反馈先亮（不依赖网络）；只有拿到服务端时间戳，才允许显示「远端已接收」</text>
+      </svg>
+    </div>
+    <table>
+      <thead><tr><th>状态</th><th>含义</th><th>证据字段</th><th>谁可见</th></tr></thead>
+      <tbody>
+        <tr><td>本地已确认</td><td>按键触发，设备已执行反馈动作（灯 / 亮屏 / 蜂鸣）</td><td>本地事件 + 本地时间戳</td><td>佩戴者</td></tr>
+        <tr><td>远端已接收</td><td>教学接收端拿到求助事件</td><td><code>help_requests</code> 入库 + <code>received_ms</code></td><td>佩戴者 + 查看者</td></tr>
+        <tr><td>查看者已回应</td><td>查看者执行 ack / calling / message / help</td><td><code>responded_ms</code> + <code>response_kind</code> + <code>responded_by</code></td><td>佩戴者 + 查看者</td></tr>
+        <tr><td>已取消</td><td>佩戴者或查看者取消求助</td><td><code>cancelled_ms</code> + <code>cancelled_by</code></td><td>双方</td></tr>
+        <tr><td>已超时</td><td>未在窗口内收到查看者回应</td><td><code>expired_ms</code>（中性文案）</td><td>双方</td></tr>
+      </tbody>
+    </table>
+    <div class="note">接口：<code>POST /api/help/trigger</code> · <code>GET /api/help/list</code> ·
+      <code>GET /api/help/:id/poll</code> · <code>POST /api/help/respond</code> · <code>POST /api/help/cancel</code>
+      （默认超时 <code>HELP_EXPIRE_MS=60000</code>）</div>
+  </section>
+
+
+  </div>
+
+  <!-- ══════ 标签页 5 · 记录与验证 ══════ -->
+  <div class="tab-panel" id="panel-records" data-panel="records" role="tabpanel" hidden>
   <section>
     <h2>指令与观测日志</h2>
     <pre id="log" class="log">—</pre>
   </section>
 
-  <section class="verify">
+  <section class="verify" id="verify">
     <h2>当堂验证清单</h2>
+    <h3 class="h3">第 2 周 · 远程采集</h3>
     <ol>
       <li>暂停周期上报，保持命令通道（勾选「采集（先暂停周期上报）」或 POST /api/pause）。</li>
       <li>改变设备状态（触碰芯片/等待升温），点击「采集一次最新数据」。</li>
@@ -116,10 +354,22 @@
       <li>关闭设备（模拟器输入 <code>offline</code>），再点采集 → 状态为 <code>timeout</code>，旧值不能改标为本次完成。</li>
       <li>连点两次采集 → 两个不同 <code>request_id</code>，各自跟踪。</li>
     </ol>
+    <h3 class="h3">第 3 周 · 求助闭环</h3>
+    <ol>
+      <li>佩戴者端点 HELP → <b>本地反馈立即点亮</b>「本地已确认」，服务端同步生成 <code>help_request</code>。</li>
+      <li>勾选「离线模式」再点 HELP → 本地仍点亮，但 <b>不得</b>显示「远端已接收」，服务端不新增事件。</li>
+      <li>查看者端点「知道了」→ 收件箱变「已回应」，佩戴者端轮询到 <code>response_kind</code> 后显示「查看者已回应」。</li>
+      <li>查看者端「取消」→ <code>cancelled_by=viewer</code>；佩戴者端「取消求助」→ <code>cancelled_by=wearer</code>。</li>
+      <li>静置超过 <code>HELP_EXPIRE_MS</code>（默认 60s）无回应 → 两边都显示中性「已超时」。</li>
+    </ol>
   </section>
 
+  </div>
+
   <footer>
-    week2 服务默认 <code>http://127.0.0.1:3001</code> · 模拟器 <code>node server/simulate-board.js 709C</code> · 课程页见 <code>D:\ESP32\index.html</code>
+    week2 服务默认 <code>http://127.0.0.1:3001</code> · 模拟器 <code>node server/simulate-board.js 709C</code> ·
+    第 3 周独立页面（保留）<code>/wearer.html</code>、<code>/help.html</code> ·
+    课程页见 <code>D:\ESP32\index.html</code>
   </footer>
 </div>
 <script src="app.js"></script>
