@@ -24,5 +24,13 @@ sim.out
 
 # ESP-IDF 固件构建产物（保留 sdkconfig.defaults 和 dependencies.lock）
 **/firmware/build/
+**/firmware/build_*/
 **/firmware/sdkconfig
 **/firmware/managed_components/
+
+# 数据库备份与临时目录（体积大或属本地调试残留，不上传）
+*.sqlite.bak*
+*.sqlite-*
+**/_bak-tabs/
+.tmp_build/
+**/*.tmp
