@@ -34,3 +34,7 @@ sim.out
 **/_bak-tabs/
 .tmp_build/
 **/*.tmp
+
+# 进程重定向残留
+*.run.err
+*.run.out
