@@ -1,0 +1,13 @@
+{
+  "name": "dsh-week5-voice",
+  "version": "1.0.0",
+  "description": "ESP32-S3-EYE 第5周按键录音与语音播报实验面板",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {".": "./index.js", "./client": "./client.js", "./package.json": "./package.json", "./cordis.patch.yml": "./cordis.patch.yml"},
+  "engines": {"dsh": "0.2.2-rc.1"},
+  "dsh": {
+    "bundle": {"patch": ["./cordis.patch.yml"]},
+    "client": {"platform": "web", "inject": ["@deepseek-ai/dsh-client-ui-layout", "@deepseek-ai/dsh-client-ui-sidebar"]}
+  }
+}

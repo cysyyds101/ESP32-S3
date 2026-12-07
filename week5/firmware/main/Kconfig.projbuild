@@ -1,0 +1,25 @@
+menu "Week5 Voice (ESP32-S3-EYE)"
+    config W5_WIFI_SSID
+        string "Wi-Fi SSID (2.4 GHz)"
+        default "CHANGE_ME"
+    config W5_WIFI_PASSWORD
+        string "Wi-Fi password"
+        default ""
+    config W5_SERVER_BASE_URL
+        string "Computer server URL, no trailing slash"
+        default "http://192.168.1.100:3003"
+    config W5_MIC_RIGHT_SLOT
+        bool "Read right I2S slot instead of left (diagnostic)"
+        default n
+        help
+            Default uses the left slot of the onboard microphone. Change only
+            if a verified board revision requires the right slot.
+    config W5_HTTP_TIMEOUT_MS
+        int "HTTP timeout per request (ms)"
+        range 1000 60000
+        default 15000
+    config W5_JOB_WAIT_SECONDS
+        int "Maximum job polling time (seconds)"
+        range 10 600
+        default 120
+endmenu
