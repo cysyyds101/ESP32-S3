@@ -4,8 +4,9 @@
 - **目标硬件**：ESP32-S3-EYE；官方 BSP 核实 I2S 麦克风 BCLK GPIO41、WS GPIO42、DIN GPIO2；BOOT/GPIO0；板上无扬声器。
 - **音频来源**：板端固件 `esp32-s3-eye` 或浏览器麦克风；服务接收 16 kHz、单声道、PCM16 WAV。
 - **运行位置**：ESP32 录音端；Week5 Node 服务（默认 3003）；Week4 助手（默认 3002）；Week2/3 数据服务（默认 3001）；语音合成音频由电脑浏览器播放。
-- **核心安全流程**：识别后显示文本，必须人工确认才调用 Week4 任务；不自动确认；第4周仍以真实 request_id/观测证据判断采集完成。
-- **状态**：queued → recognizing → awaiting_confirmation → executing → task_completed → synthesizing → ready/text_only/failed。
+- **本周前提**：端侧课提供已验证音频设备能力与接口；本周不以麦克风硬件开发为前提。
+- **教师准备**：验证麦克风/授权录音、ASR/TTS授权和模型、网络/权限、耳机或电脑扬声器，并准备一句短任务和授权录音备用。
+- **备用路径**：设备音频未就绪时使用电脑音频或授权录音；现场语音操作故障时在共享音频站补验，记录音频来源、授权、运行位置、操作者和时间。
 
 ## 已验证
 
