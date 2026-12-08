@@ -110,7 +110,19 @@ const server = http.createServer(async (req, res) => {
       const text = body && body.text !== undefined ? String(body.text) : '';
       const cid = body && body.conversation_id ? String(body.conversation_id).slice(0, 64) : 'default';
       const lastTrace = conversations.get(cid) || null;
-      const trace = await assistant.handleQuestion(text, { lastTrace });
+      const controller = new AbortController();
+      const onClose = () => { if (!res.writableEnded) controller.abort(); };
+      res.once('close', onClose);
+      let trace;
+      try {
+        trace = await assistant.handleQuestion(text, { lastTrace, signal: controller.signal });
+        if (controller.signal.aborted) return;
+      } catch (e) {
+        if (controller.signal.aborted) return;
+        throw e;
+      } finally {
+        res.off('close', onClose);
+      }
       conversations.set(cid, trace);
       if (conversations.size > 64) {
         // 简单限长，避免课堂长跑内存增长

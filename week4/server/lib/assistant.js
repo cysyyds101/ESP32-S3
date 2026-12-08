@@ -365,6 +365,8 @@ async function handleQuestion(text, opts = {}) {
 
   // 7) 调用受限工具（服务端校验参数 → 真实 HTTP → 拿证据）
   const args = resolved.intent === 'list_devices' ? {} : { device_id };
+  // A disconnected voice caller must not dispatch an action after slow intent resolution.
+  opts.signal?.throwIfAborted();
   const call = await T.callTool(resolved.intent, args);
   trace.tool_call = call;
   trace.decision = {
