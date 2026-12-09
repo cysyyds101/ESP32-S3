@@ -13,11 +13,13 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_system.h"
+#include "esp_http_client.h"
+#include "device_auth.local.h"
 #include "driver/gpio.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/queue.h"
-#include "cJSON.h"
+#include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
 
@@ -80,22 +82,71 @@ static int build_trigger_url(char *out, size_t n)
     return snprintf(out, n, "%.*s/api/help/trigger", (int)base, ing);
 }
 
+// 取出 JSON 字段（无 cJSON：IDF v6 不再提供 json 组件，与 cmd_channel.c 同口径）。
+// 只处理 trigger 响应这类扁平对象，够用且不引入依赖。
+static int json_get_bool(const char *json, const char *key, int *out)
+{
+    char pat[64];
+    snprintf(pat, sizeof pat, "\"%s\"", key);
+    const char *p = strstr(json, pat);
+    if (!p) return 0;
+    p = strchr(p + strlen(pat), ':');
+    if (!p) return 0;
+    p++;
+    while (*p == ' ' || *p == '\t') p++;
+    if (strncmp(p, "true", 4) == 0) { *out = 1; return 1; }
+    if (strncmp(p, "false", 5) == 0) { *out = 0; return 1; }
+    return 0;
+}
+
+static int json_get_string(const char *json, const char *key, char *out, size_t out_n)
+{
+    char pat[64];
+    snprintf(pat, sizeof pat, "\"%s\"", key);
+    const char *p = strstr(json, pat);
+    if (!p) return 0;
+    p = strchr(p + strlen(pat), ':');
+    if (!p) return 0;
+    p++;
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p != '"') return 0;
+    p++;
+    size_t i = 0;
+    while (*p && *p != '"' && i + 1 < out_n) {
+        if (*p == '\\' && p[1]) p++;
+        out[i++] = *p++;
+    }
+    out[i] = 0;
+    return i > 0;
+}
+
+static int json_get_int64(const char *json, const char *key, int64_t *out)
+{
+    char pat[64];
+    snprintf(pat, sizeof pat, "\"%s\"", key);
+    const char *p = strstr(json, pat);
+    if (!p) return 0;
+    p = strchr(p + strlen(pat), ':');
+    if (!p) return 0;
+    p++;
+    while (*p == ' ' || *p == '\t') p++;
+    if ((*p < '0' || *p > '9') && *p != '-') return 0;
+    *out = (int64_t)strtoll(p, NULL, 10);
+    return 1;
+}
+
 // 把服务端 JSON 响应解析为 request_id + received_ms
 static bool parse_trigger_response(const char *json, char *rid_out, size_t rid_n, int64_t *received_ms_out)
 {
-    cJSON *root = cJSON_Parse(json);
-    if (!root) return false;
-    cJSON *ok = cJSON_GetObjectItem(root, "ok");
-    cJSON *rid = cJSON_GetObjectItem(root, "request_id");
-    cJSON *rms = cJSON_GetObjectItem(root, "received_ms");
-    bool good = cJSON_IsTrue(ok) && cJSON_IsString(rid) && rid->valuestring;
-    if (good) {
-        strncpy(rid_out, rid->valuestring, rid_n - 1);
-        rid_out[rid_n - 1] = 0;
-        if (received_ms_out) *received_ms_out = cJSON_IsNumber(rms) ? (int64_t)rms->valuedouble : 0;
+    if (!json) return false;
+    int ok = 0;
+    if (!json_get_bool(json, "ok", &ok) || !ok) return false;
+    if (!json_get_string(json, "request_id", rid_out, rid_n)) return false;
+    if (received_ms_out) {
+        *received_ms_out = 0;
+        json_get_int64(json, "received_ms", received_ms_out);
     }
-    cJSON_Delete(root);
-    return good;
+    return true;
 }
 
 // 同步 POST JSON 到 trigger_url，返回 body 拷贝（调用方需 free）。
@@ -112,6 +163,7 @@ static char *post_trigger(const char *url, const char *device_id, int body_len_h
         .keep_alive_enable = false,  // 求助是低频事件，不占长连接
     };
     esp_http_client_handle_t c = esp_http_client_init(&cfg);
+    if (c) device_http_auth(c);
     if (!c) {
         ESP_LOGW(TAG, "esp_http_client_init fail");
         return NULL;

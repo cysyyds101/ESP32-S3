@@ -8,6 +8,7 @@
 #include "chip_temp.h"
 #include "esp_log.h"
 #include "esp_http_client.h"
+#include "device_auth.local.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "esp_random.h"
@@ -120,6 +121,7 @@ static esp_err_t http_get_json(const char *url, char *resp, size_t resp_n)
         .user_data = &pb,
     };
     esp_http_client_handle_t c = esp_http_client_init(&cfg);
+    if (c) device_http_auth(c);
     if (!c) return ESP_FAIL;
     esp_http_client_set_method(c, HTTP_METHOD_GET);
     esp_err_t err = esp_http_client_perform(c);

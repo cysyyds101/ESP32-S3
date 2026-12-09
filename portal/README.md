@@ -1,22 +1,23 @@
-# 课程控制台 · 四周功能一页走查
+# 课程控制台 · 五周功能一页走查
 
-把第 1～4 周各自浏览器页面里的功能，收进**一个页面、四个专栏**。
+把第 1～5 周各自浏览器页面里的功能，收进**一个页面、五个专栏**。
 
-做法只有一层：`portal/server.js` 是个零依赖的同源聚合代理，把三个已验证的后端挂在同一个 origin 下，页面就能在一页里同时调它们。
+做法只有一层：`portal/server.js` 是个零依赖的同源聚合代理，把四个已验证的后端挂在同一个 origin 下，页面就能在一页里同时调它们。
 
 ```
 浏览器 → http://127.0.0.1:3010/            （门户，唯一入口）
            ├ /w1/* → week1 传感器流水线服务  http://127.0.0.1:3000
            ├ /w2/* → week2/3 VPS 服务        http://127.0.0.1:3001   （week3 的 /api/help/* 在这里）
-           └ /w4/* → week4 自然语言助手      http://127.0.0.1:3002   （它再连 /w2 的 VPS）
+           ├ /w4/* → week4 自然语言助手      http://127.0.0.1:3002   （它再连 /w2 的 VPS）
+           └ /w5/* → week5 语音任务服务      http://127.0.0.1:3003   （它再连 /w4 的助手）
 ```
 
-**前三周的服务和页面一行都没改。** 它们照旧能各自独立跑；门户只是多了一层转发，不含任何业务判断——完成与否、越界与否、有无坐标，全部以后端返回的字段为准。
+**前四周的服务和页面一行都没改。** 它们照旧能各自独立跑；门户只是多了一层转发，不含任何业务判断——完成与否、越界与否、有无坐标、识别文本对不对、音频有没有真的播出来，全部以后端字段与本机事件为准。
 
 ## 快速开始
 
 ```bat
-:: 方式 A：一键起四个窗口（week1 / week2-3 / week4 / 门户）并打开页面
+:: 方式 A：一键起五个窗口（week1 / week2-3 / week4 / week5 / 门户）并打开页面
 cd /d D:\ESP32\portal
 start-all.bat
 
@@ -24,12 +25,15 @@ start-all.bat
 cd /d D:\ESP32\week1_iot\server && node server.js         :: :3000
 cd /d D:\ESP32\week2\server     && node server.js         :: :3001
 cd /d D:\ESP32\week4\server     && node server.js         :: :3002
+cd /d D:\ESP32\week5\server     && node server.js         :: :3003
 cd /d D:\ESP32\portal           && node server.js         :: :3010
 start http://127.0.0.1:3010/
 
-:: 代理层验收（31 条断言，自起桩与真实 week2/week4，用独立沙箱库）
+:: 代理层验收（自起桩与真实 week2/week4/week5，用独立沙箱库）
 node test\portal.test.js
 ```
+
+第 5 周专栏要用语音，得先给 week5 进程配好授权语音服务（`SPEECH_API_KEY` / `SPEECH_BASE_URL` / `ASR_MODEL` / `TTS_MODEL`，详见 `week5/README.md`）。没配也能起：语音入口会明确报「未配置」，文字入口照常走第 4 周，页面不会拿固定文本冒充识别结果。
 
 两个可选开关：
 
@@ -41,9 +45,9 @@ set DEMO_COPY=1 & start-all.bat
 set LOCATION_WRITE_TOKEN=class-demo-token
 ```
 
-后端端口/地址也可覆盖：`W1_BASE` / `W2_BASE` / `W4_BASE` / `PORTAL_PORT`。真部署到 VPS 时把 `W2_BASE` 改成公网地址即可，页面不用动。
+后端端口/地址也可覆盖：`W1_BASE` / `W2_BASE` / `W4_BASE` / `W5_BASE` / `PORTAL_PORT`。真部署到 VPS 时把 `W2_BASE` 改成公网地址即可，页面不用动。
 
-## 四个专栏
+## 五个专栏
 
 | 专栏 | 干什么 | 调用的接口（经代理） |
 |---|---|---|
@@ -51,6 +55,13 @@ set LOCATION_WRITE_TOKEN=class-demo-token
 | 第 2 周 · 远程采集与执行证据 | **①刷新已存数据（只读）** 与 **②采集一次最新数据** 两条对照动作；状态机按"服务端有没有那个时间戳"点亮；请求列表；暂停/恢复周期上报 | `/w2/api/latest`、`/w2/api/requests`、`/w2/api/collect`、`/w2/api/requests/:id`、`/w2/api/devices`、`/w2/api/pause` |
 | 第 3 周 · 按键触发与反馈闭环 | 佩戴者卡（离线模式、本地已确认先亮、`received_ms` 到了才亮远端）＋ 查看者收件箱（ack/calling/message/help/取消）＋ 五态对照表 | `/w2/api/help/trigger`、`/list`、`/:id/poll`、`/respond`、`/cancel`、`/expire` |
 | 第 4 周 · 自然语言查询与采集 | 对话入口 + 九个快捷问句（正确/含糊/越界/注入）、完整追踪（语言服务→决策→工具→证据→回复）、受限工具清单、助手审计、位置三态按钮 | `/w4/api/assistant/chat`、`/tools`、`/audit`、`/locations/:dev` |
+| 第 5 周 · 按键说话与语音播报 | 文字入口 + 电脑麦克风录音；每条任务一条**六环节条**（输入→识别→核对→任务→合成→播放），识别文本不确认不执行；同句文字/语音对照；播放状态来自本机 audio 事件 | `/w5/api/config`、`/w5/api/jobs`、`/w5/api/text`、`/w5/api/voice`、`/w5/api/jobs/:id/confirm`、`/cancel`、`/audio` |
+
+第 5 周专栏的三条口径（页面只负责显示，不替后端下结论）：
+
+- 语音任务必须先「文本正确，确认执行」才走第 4 周；文字入口不需要这一步。
+- `task_completed` 只代表任务服务已响应，**不等于设备采集成功**；是否成功仍看第 4 周的完成证据。
+- `ready` 只代表音频就绪，**不等于已播放**；播放中/已播完/播放失败都来自本机浏览器的 audio 事件。
 
 ### 跨周自检（侧栏那个按钮）
 
@@ -66,7 +77,7 @@ set LOCATION_WRITE_TOKEN=class-demo-token
 
 ## 代理层的规矩
 
-- 只认 `/w1`、`/w2`、`/w4` 三个前缀；写错成 `/w3` 会告诉你 week3 的接口在 `/w2/api/help/*`。
+- 只认 `/w1`、`/w2`、`/w4`、`/w5` 四个前缀；写错成 `/w3` 会告诉你 week3 的接口在 `/w2/api/help/*`。
 - 不解析、不缓冲请求体与响应体，`pipe` 双向透传，所以 JPEG 与 MJPEG 流式响应不会变成"整块到达"。
 - 保留 `content-type`、`accept`、`x-location-token`；因此 week4 的位置写入令牌仍然有效，而**密钥依然只在 :3002 进程环境里**，门户和页面都拿不到。
 - 后端没起 → `502 {ok:false, error:"upstream_unreachable", upstream, hint:"起它：cd … && node server.js"}`。**绝不返回空数据**，免得页面把"服务没起"显示成"设备没上报"。
@@ -96,8 +107,8 @@ set LOCATION_WRITE_TOKEN=class-demo-token
 portal/
 ├── server.js                 同源聚合代理 + 探活（零第三方依赖，node:http）
 ├── public/{index.html, styles.css, portal.js}   控制台页面（左导航 + 主区单栏）
-├── test/portal.test.js       31 条断言
-├── start-all.bat             一键起四个进程并打开页面（支持 DEMO_COPY=1）
+├── test/portal.test.js       代理层断言（含 week5 文字入口走通第 4 周）
+├── start-all.bat             一键起五个进程并打开页面（支持 DEMO_COPY=1）
 └── data/                     DEMO_COPY 模式下的库副本（已 gitignore）
 ```
 

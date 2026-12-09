@@ -14,6 +14,7 @@
 //        万一被对端关掉，下面的重连分支会重建再试一次。）
 #include "uploader.h"
 #include "esp_http_client.h"
+#include "device_auth.local.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -73,6 +74,7 @@ static esp_http_client_handle_t json_client_for(const char *url)
         .keep_alive_enable = true,   // 复用 TCP 连接，省掉每次握手的 RTT
     };
     s_json_client = esp_http_client_init(&cfg);
+    if (s_json_client) device_http_auth(s_json_client);
     if (s_json_client) {
         strncpy(s_json_url, url, sizeof s_json_url - 1);
         s_json_url[sizeof s_json_url - 1] = '\0';
@@ -136,6 +138,7 @@ static int jpeg_post_once(const char *url, const uint8_t *data, size_t len)
         .keep_alive_enable = false,
     };
     esp_http_client_handle_t c = esp_http_client_init(&cfg);
+    if (c) device_http_auth(c);
     if (!c) { ESP_LOGE(TAG, "init fail"); return -1; }
 
     esp_http_client_set_method(c, HTTP_METHOD_POST);

@@ -38,3 +38,6 @@ sim.out
 # 进程重定向残留
 *.run.err
 *.run.out
+
+# Private device authentication
+**/device_auth.local.h

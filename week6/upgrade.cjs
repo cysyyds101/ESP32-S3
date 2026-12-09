@@ -1,0 +1,16 @@
+const fs=require('fs');const p='week5/server/server.js';let s=fs.readFileSync(p,'utf8');
+s=s.replace("timeout:30000, ...options.config", "timeout:30000, testMode:process.env.VOICE_TEST_MODE==='1', ...options.config");
+s=s.replace("const stage=(job,state)=>{job.state=state;job.events.push({state,ts_ms:Date.now()});", "const stage=(job,state)=>{job.state=state;job.events.push({state,request_id:job.id,ts_ms:Date.now()}); if(job.timings.first_feedback_ms===null)job.timings.first_feedback_ms=Date.now()-job.created_ms; if(state==='task_completed')job.timings.task_completed_ms=Date.now()-job.created_ms;");
+s=s.replace("if(state==='recognized')job.timings.first_feedback_ms=Date.now()-job.created_ms;",'');
+s=s.replace("    try {\n      if(audio)","    try {\n      if(job.delay_ms){await new Promise(r=>setTimeout(r,job.delay_ms));if(!live(job,epoch))return;}\n      if(audio)");
+s=s.replace("      stage(job,'executing');", "      if(!live(job,epoch))return;\n      stage(job,'executing'); job.dispatched_ms=Date.now();");
+s=s.replace("job.trace=result.trace; job.answer=result.trace.answer.text;", "job.trace=result.trace; job.answer=result.trace.answer.text; job.needs_clarification=result.trace.decision?.action==='clarify'; job.device_request_id=result.trace.tool_call?.evidence?.request_id || null;");
+s=s.replace("const {audio,...rest}=j", "const {audio,...rest}=j");
+s=s.replace("if(['ready','text_only','failed','cancelled'].includes(j.state)) return false;", "if(j.state==='cancelled') return false; delete j.audio; j.needs_clarification=false;");
+s=s.replace("任务已停止；迟到的识别、任务或播报结果会被丢弃。", "交互已停止，迟到结果会被丢弃。已下发的设备请求不保证撤销，请核对原任务记录。");
+s=s.replace("let audio,text,info;", "let audio,text,info,data={};");
+s=s.replace("else {const data=JSON.parse", "else {data=JSON.parse");
+s=s.replace("         const j={", "         const parent=data.parent_id?jobs.get(data.parent_id):null;\n         if(data.parent_id && (!parent || !parent.needs_clarification || !['ready','text_only','failed'].includes(parent.state) || Date.now()-parent.created_ms>120000 || (parent.turn||1)>=3)) return send(res,409,{error:'澄清上下文已失效，请重新输入完整任务。'});\n         if(parent?.followed_by)return send(res,409,{error:'该澄清已续接，请勿重复提交。'});\n         const j={");
+s=s.replace("         jobs.set(j.id,j);", "         j.request_id=j.id; j.turn=parent?(parent.turn||1)+1:1; j.parent_id=parent?.id || null; if(parent){j.conversation_id=parent.conversation_id;parent.followed_by=j.id;}\n         j.delay_ms=cfg.testMode?Math.min(5000,Math.max(0,Number(data.delay_ms || u.searchParams.get('delay_ms'))||0)):0;\n         stage(j,'queued');\n         jobs.set(j.id,j);");
+s=s.replace("speech_configured:!!cfg.key,", "interaction_version:'week6-v1',test_mode:!!cfg.testMode,speech_configured:!!cfg.key,");
+fs.writeFileSync(p,s);console.log('Week6 server transitions updated');

@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ESP32-S3 课程控制台 · 四周链路一页走查</title>
+<title>ESP32-S3 课程控制台 · 五周链路一页走查</title>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <header>
   <div class="brand">
     <h1>ESP32-S3 课程控制台</h1>
-    <p>第 1 周采集流水线 · 第 2 周远程采集证据 · 第 3 周按键求助闭环 · 第 4 周自然语言助手　——　一栏一周，同源直连前三周已验证接口</p>
+    <p>第 1 周采集流水线 · 第 2 周远程采集证据 · 第 3 周按键求助闭环 · 第 4 周自然语言助手 · 第 5 周按键说话与语音播报　——　一栏一周，同源直连各周已验证接口</p>
   </div>
   <div class="hstats" id="hstats"><span class="chip">正在探活…</span></div>
 </header>
@@ -32,6 +32,7 @@
       <button class="navi" data-week="w2"><i class="dot" data-up="w2"></i><span>第 2 周<small>远程采集与执行证据</small></span></button>
       <button class="navi" data-week="w3"><i class="dot" data-up="w2"></i><span>第 3 周<small>按键触发与反馈闭环（后端在 week2 VPS）</small></span></button>
       <button class="navi" data-week="w4"><i class="dot" data-up="w4"></i><span>第 4 周<small>自然语言查询与采集</small></span></button>
+      <button class="navi" data-week="w5"><i class="dot" data-up="w5"></i><span>第 5 周<small>按键说话与语音播报</small></span></button>
     </nav>
 
     <div class="card">
@@ -179,6 +180,52 @@
         </div>
       </div>
       <div class="card"><h2>助手审计（最近请求）</h2><div class="body scroll" id="w4audit"><span class="note">加载中…</span></div></div>
+    </section>
+
+    <!-- 第 5 周 =========================================================== -->
+    <section class="week hidden" data-week="w5">
+      <div class="whd">
+        <h2>第 5 周 · 按键说话与语音播报</h2>
+        <p class="why">专栏职责：把「输入 → 识别 → 核对文本 → 第 4 周任务 → 合成 → 本机播放」六个环节各自摊开，每个环节只显示它自己的证据。<b>识别文本不确认就不执行</b>；<code>task_completed</code> 只代表任务服务已响应，<b>不等于设备采集成功</b>；<code>ready</code> 只代表音频就绪，<b>不等于已听见</b>。文字入口始终可用。</p>
+      </div>
+      <div class="grid2">
+        <div class="card">
+          <h2>入口：文字 / 电脑麦克风</h2>
+          <div class="body">
+            <form class="row" id="w5form">
+              <input id="w5input" value="查看上次数据" maxlength="200" autocomplete="off" aria-label="任务文本">
+              <button type="submit" class="primary">提交文字任务</button>
+            </form>
+            <div class="row">
+              <button id="btnW5Rec">开始电脑录音</button>
+              <button id="btnW5Halt">停止任务 / 播报</button>
+              <button id="btnW5Reset">重新输入</button>
+              <label class="chk" id="w5tests" hidden>课堂模拟
+                <select id="w5scenario">
+                  <option value="">关闭</option>
+                  <option value="misheard">错误识别（录音）</option>
+                  <option value="slow_reply">迟到回答（文字）</option>
+                </select>
+              </label>
+            </div>
+            <div class="row"><span class="pill" id="w5status">待机</span></div>
+            <p class="jerr" id="w5err" role="alert"></p>
+            <p class="note">板载麦克风：烧录 week5 语音固件后按 BOOT 开始/结束，录音会自动出现在下方列表。电脑麦克风：点「开始电脑录音」，最长 10 秒。音频来源标签由客户端声明，不是硬件身份认证。</p>
+          </div>
+        </div>
+        <div class="card">
+          <h2>运行位置与配置（<code>/w5/api/config</code>）</h2>
+          <div class="body" id="w5cfg"><span class="note">加载中…</span></div>
+        </div>
+      </div>
+      <div class="card">
+        <h2>同句对照：文字入口 vs 语音入口</h2>
+        <div class="body" id="w5cmp"><span class="note">先用文字提交一句，再用同一句录音 —— 两行会并排列出各自调用的第 4 周工具与证据。</span></div>
+      </div>
+      <div class="card">
+        <h2>任务与状态记录（合成成功 ≠ 已播放，请点每条任务自己的播放控件）</h2>
+        <div class="body" id="w5jobs"><span class="note">还没有任务。</span></div>
+      </div>
     </section>
   </main>
 </div>

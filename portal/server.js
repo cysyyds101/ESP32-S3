@@ -1,11 +1,12 @@
 // 课程控制台 · 同源聚合代理（零第三方依赖）
 // ---------------------------------------------------------------------------
-// 干什么：把三个已经验证过的服务挂到同一个 origin 下面，让门户页能一页调完四周功能。
+// 干什么：把四个已经验证过的服务挂到同一个 origin 下面，让门户页能一页调完五周功能。
 //   /w1/*  →  week1 传感器流水线服务   (默认 http://127.0.0.1:3000)
 //   /w2/*  →  week2/3 VPS 服务         (默认 http://127.0.0.1:3001)
 //   /w4/*  →  week4 自然语言助手       (默认 http://127.0.0.1:3002)
-// 不干什么：不重写任何业务逻辑、不碰前三周的服务与数据库。它只转发。
-//   三个后端一行没改也能各自独立跑；门户只是多了一层。
+//   /w5/*  →  week5 语音任务服务       (默认 http://127.0.0.1:3003)
+// 不干什么：不重写任何业务逻辑、不碰前几周的服务与数据库。它只转发。
+//   四个后端一行没改也能各自独立跑；门户只是多了一层。
 // 透传要求：JSON、JPEG 二进制、MJPEG 长连接流、query、POST/DELETE body、
 //   Content-Type 与 X-Location-Token 等自定义头，都必须原样通过 —— 所以门户里
 //   week4 的位置写入令牌仍然有效，密钥依然只在 :3002 进程环境里。
@@ -20,12 +21,14 @@ const UPSTREAMS = {
   w1: (process.env.W1_BASE || 'http://127.0.0.1:3000').replace(/\/+$/, ''),
   w2: (process.env.W2_BASE || 'http://127.0.0.1:3001').replace(/\/+$/, ''),
   w4: (process.env.W4_BASE || 'http://127.0.0.1:3002').replace(/\/+$/, ''),
+  w5: (process.env.W5_BASE || 'http://127.0.0.1:3003').replace(/\/+$/, ''),
 };
 // 每个后端的探活端点与「没起时该怎么办」提示，供状态灯与 502 提示复用
 const PROBE = {
   w1: { path: '/api/health', label: '第 1 周 · 传感器流水线', cmd: 'cd week1_iot/server && node server.js', port: 3000 },
   w2: { path: '/api/health', label: '第 2/3 周 · VPS 采集与求助', cmd: 'cd week2/server && node server.js', port: 3001 },
   w4: { path: '/api/assistant/health', label: '第 4 周 · 自然语言助手', cmd: 'cd week4/server && node server.js', port: 3002 },
+  w5: { path: '/api/config', label: '第 5 周 · 语音任务服务', cmd: 'cd week5/server && node server.js', port: 3003 },
 };
 const PUB = path.join(__dirname, 'public');
 const MIME = {
@@ -45,7 +48,7 @@ function json(res, code, obj) {
 }
 
 function pickPrefix(pathname) {
-  const m = pathname.match(/^\/(w1|w2|w4)(?=\/|$)/);
+  const m = pathname.match(/^\/(w1|w2|w4|w5)(?=\/|$)/);
   return m ? m[1] : null;
 }
 // 写错周次前缀（/w3、/w9…）时给一条直白的错误，而不是落到静态 404 让人以为是页面坏了
@@ -134,6 +137,15 @@ function status(_req, res) {
         // 故意不带回任何密钥字段：探活响应也要过一遍脱敏口径
         delete out.upstreams.w4.raw;
       }
+      if (name === 'w5') {
+        // week5 只报「密钥配没配」，不带密钥本身；页面据此决定语音入口的提示口径
+        out.upstreams.w5.test_mode = !!b.test_mode;
+        out.upstreams.w5.speech_configured = !!b.speech_configured;
+        out.upstreams.w5.asr_model = b.asr_model || null;
+        out.upstreams.w5.tts_model = b.tts_model || null;
+        out.upstreams.w5.recording = b.recording || null;
+        out.upstreams.w5.playback = b.playback || null;
+      }
     }
     const down = Object.entries(out.upstreams).filter(([, u]) => !u.reachable).map(([n]) => n);
     out.all_up = down.length === 0;
@@ -160,10 +172,10 @@ const server = http.createServer((req, res) => {
   const wrong = u.pathname.match(WRONG_PREFIX);
   if (wrong) {
     return json(res, 404, {
-      ok: false, error: 'unknown_prefix', prefix: wrong[1], allowed: ['/w1', '/w2', '/w4'],
+      ok: false, error: 'unknown_prefix', prefix: wrong[1], allowed: ['/w1', '/w2', '/w4', '/w5'],
       hint: wrong[1] === 'w3'
         ? '第 3 周的求助接口挂在第 2 周 VPS 上，请走 /w2/api/help/*'
-        : '可用前缀：/w1（week1 服务）、/w2（week2+week3 VPS）、/w4（week4 助手）',
+        : '可用前缀：/w1（week1 服务）、/w2（week2+week3 VPS）、/w4（week4 助手）、/w5（week5 语音）',
     });
   }
   if (req.method === 'GET' && u.pathname === '/api/portal/status') return status(req, res);
@@ -171,7 +183,7 @@ const server = http.createServer((req, res) => {
     return json(res, 200, { ok: true, portal_port: PORT, upstreams: UPSTREAMS, probe: Object.fromEntries(Object.entries(PROBE).map(([k, p]) => [k, p.path])) });
   }
   if (u.pathname.startsWith('/api/')) {
-    return json(res, 404, { ok: false, error: 'unknown_endpoint', prefixes: ['/w1/', '/w2/', '/w4/'], portal: ['/api/portal/status', '/api/portal/config'] });
+    return json(res, 404, { ok: false, error: 'unknown_endpoint', prefixes: ['/w1/', '/w2/', '/w4/', '/w5/'], portal: ['/api/portal/status', '/api/portal/config'] });
   }
   return serveStatic(res, u.pathname);
 });

@@ -4,13 +4,14 @@
 //   JSON / 二进制 / MJPEG 流 / 自定义头 / query / DELETE body 必须原样过去；
 //   后端没起时必须给 502 结构化错误，绝不能返回空数据让页面误判成「设备没上报」。
 // 被测对象：portal/server.js（零依赖）。week2 与 week4 用真实服务（独立沙箱库），
+// week5 用真实服务但不配语音密钥（文字入口仍应走通第 4 周），
 // week1 用一个协议等价桩（含 JPEG 与 MJPEG 两种非 JSON 响应）。
 // ---------------------------------------------------------------------------
 const http = require('http');
 const path = require('path');
 const fs = require('fs');
 
-const W1_PORT = 3901, W2_PORT = 3902, W4_PORT = 3903, PORTAL_PORT = 3904;
+const W1_PORT = 3901, W2_PORT = 3902, W4_PORT = 3903, PORTAL_PORT = 3904, W5_PORT = 3905;
 const DEAD_PORT = 3909;
 const BASE = `http://127.0.0.1:${PORTAL_PORT}`;
 const LOC_TOKEN = 'portal-test-token';
@@ -18,6 +19,7 @@ const SECRET = 'sk-PORTAL-SECRET-never-in-response';
 
 const vpsDir = path.join(__dirname, '..', '..', 'week2', 'server');
 const w4Dir = path.join(__dirname, '..', '..', 'week4', 'server');
+const w5Dir = path.join(__dirname, '..', '..', 'week5', 'server');
 const sandboxDb = path.join(vpsDir, 'data.test-portal.sqlite');
 const w4Store = path.join(w4Dir, 'data', 'test-portal-state.json');
 for (const f of [sandboxDb, sandboxDb + '-wal', sandboxDb + '-shm', w4Store, w4Store + '.bak']) {
@@ -28,6 +30,7 @@ process.env.PORTAL_PORT = String(PORTAL_PORT);
 process.env.W1_BASE = `http://127.0.0.1:${W1_PORT}`;
 process.env.W2_BASE = `http://127.0.0.1:${W2_PORT}`;
 process.env.W4_BASE = `http://127.0.0.1:${W4_PORT}`;
+process.env.W5_BASE = `http://127.0.0.1:${W5_PORT}`;
 
 // —— 后端环境必须在 require 之前设好（两边都在载入时快照 env）
 process.env.PORT = String(W2_PORT);
@@ -46,7 +49,11 @@ process.env.LLM_API_KEY = SECRET;
 
 const { app: vpsApp, db } = require(path.join(vpsDir, 'server.js'));
 const w4 = require(path.join(w4Dir, 'server.js'));
+const w5 = require(path.join(w5Dir, 'server.js'));
 const portal = require('../server.js');
+
+// week5 用真实服务，但不配语音密钥：文字入口照样走第 4 周，语音入口明确报未配置
+const w5App = w5.createApp({ config: { week4: `http://127.0.0.1:${W4_PORT}`, key: '', testMode: true } });
 
 // --------------------------------------------------------- week1 协议等价桩 ----
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.from('e0'.repeat(300), 'hex'), Buffer.from([0xff, 0xd9])]);
@@ -84,6 +91,7 @@ const servers = [
   stubW1.listen(W1_PORT),
   vpsApp.listen(W2_PORT),
   w4.server.listen(W4_PORT),
+  w5App.listen(W5_PORT),
   portal.server.listen(PORTAL_PORT),
 ];
 
@@ -113,7 +121,7 @@ function rawReq(method, p, { headers, body } = {}) {
 
 async function main() {
   console.log(`门户代理测试 · portal=${BASE}`);
-  console.log(`  w1(stub)=${W1_PORT} · w2(week2 真实)=${W2_PORT} · w4(week4 真实)=${W4_PORT}\n`);
+  console.log(`  w1(stub)=${W1_PORT} · w2(week2 真实)=${W2_PORT} · w4(week4 真实)=${W4_PORT} · w5(week5 真实)=${W5_PORT}\n`);
 
   // 给 week2 沙箱包一条旧记录，后面 week4 与跨周口径都要用它
   const seed = await getJSON('/w2/api/ingest', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ device_id: '709C', ts_ms: OLD_TS, temp_c: 44.1, sensor: 'chip_temp' }) });
@@ -123,13 +131,14 @@ async function main() {
   const home = await get('/');
   check('门户首页可达且是 HTML', home.status === 200 && /text\/html/.test(home.headers['content-type'] || '') && home.text.includes('课程控制台'));
   const cfg = await getJSON('/api/portal/config');
-  check('config 报告三个上游前缀', cfg.json.ok && cfg.json.upstreams.w1 && cfg.json.upstreams.w2 && cfg.json.upstreams.w4);
+  check('config 报告四个上游前缀', cfg.json.ok && cfg.json.upstreams.w1 && cfg.json.upstreams.w2 && cfg.json.upstreams.w4 && cfg.json.upstreams.w5);
   const st = await getJSON('/api/portal/status');
-  check('status 三后端全在线', st.json.all_up === true && st.json.down.length === 0, st.json.down);
+  check('status 四后端全在线', st.json.all_up === true && st.json.down.length === 0, st.json.down);
   check('status 汇总了 week4 口径（只报密钥存在性）', st.json.upstreams.w4.api_key_present === true && /request_id/.test(st.json.upstreams.w4.vps_rule), st.json.upstreams.w4);
+  check('status 汇总了 week5 口径（只报配没配，不带密钥）', st.json.upstreams.w5.speech_configured === false && st.json.upstreams.w5.test_mode === true, st.json.upstreams.w5);
   check('status 不泄露密钥字符串', !st.text.includes(SECRET));
   const nf = await getJSON('/w9/api/whatever');
-  check('未知前缀 → 404 且列出合法前缀', nf.status === 404 && nf.json.error === 'unknown_prefix' && nf.json.allowed.includes('/w1'), nf.json);
+  check('未知前缀 → 404 且列出合法前缀', nf.status === 404 && nf.json.error === 'unknown_prefix' && nf.json.allowed.includes('/w1') && nf.json.allowed.includes('/w5'), nf.json);
   const nf3 = await getJSON('/w3/api/help/list');
   check('误写 /w3 时提示走 /w2/api/help/*', nf3.json.hint && /\/w2\/api\/help/.test(nf3.json.hint));
 
@@ -183,6 +192,20 @@ async function main() {
   check('错误令牌仍被 week4 拒（401）', badTok.status === 401);
   const cleared = await getJSON('/w4/api/assistant/locations/709C', { method: 'DELETE', headers: { 'x-location-token': LOC_TOKEN } });
   check('DELETE 经代理生效（cleared=true）', cleared.json.ok && cleared.json.cleared === true, cleared.json);
+
+  console.log('\n— 真实 week5 走代理（文字入口）');
+  const w5cfg = await getJSON('/w5/api/config');
+  check('week5 配置经代理可读且不带密钥', w5cfg.status === 200 && w5cfg.json.speech_configured === false && !/Bearer|sk-/.test(w5cfg.text), w5cfg.json);
+  const w5job = await getJSON('/w5/api/text', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: '查看上次数据' }) });
+  check('week5 文字任务经代理创建（202）', w5job.status === 202 && !!w5job.json.id, w5job.json);
+  let w5final = null;
+  for (let i = 0; i < 40 && !w5final; i++) {
+    await sleep(200);
+    const j = await getJSON(`/w5/api/jobs/${w5job.json.id}`);
+    if (['text_only', 'ready', 'failed', 'cancelled'].includes(j.json.state)) w5final = j.json;
+  }
+  check('没配语音密钥时文字任务仍走完第 4 周并标为仅文字', !!w5final && w5final.state === 'text_only' && !!w5final.trace, w5final && w5final.state);
+  check('文字入口与直连助手调用同一个工具', !!w5final && !!w5final.trace.tool_call && w5final.trace.tool_call.tool === chat.json.trace.tool_call.tool, w5final && w5final.trace.tool_call);
 
   console.log('\n— 路径安全与后端缺席');
   const trav = await rawReq('GET', '/../server.js');
